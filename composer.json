@@ -1,0 +1,15 @@
+{
+    "name": "one-shot/smarty2twig",
+    "description": "One-shot converter: PHP Smarty projects -> Twig",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.1",
+        "ext-tokenizer": "*",
+        "twig/twig": "^3.21"
+    },
+    "require-dev": {
+        "smarty/smarty": "^4.5"
+    },
+    "config": {"sort-packages": true}
+}

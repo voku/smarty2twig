@@ -1,0 +1,626 @@
+<?php
+declare(strict_types=1);
+
+/** Everything the converter has to know about the project as a whole. */
+final class Project
+{
+    public string $ext = '.twig';
+    public string $tplExt = '.tpl';
+    /** off = same as Smarty's default, raw = add |raw for an autoescaping Twig, html = the project uses $escape_html */
+    public string $autoescape = 'off';
+    public string $left = '{';
+    public string $right = '}';
+    public bool $autoLiteral = true;
+    /** only for verify.php: Smarty's own javascript & htmlall escaping, Twig's version is equivalent but looks different */
+    public bool $exactEscape = false;
+    /** @var array<string, array<string, string>> type => name => where it was found */
+    public array $plugins = ['function' => [], 'block' => [], 'modifier' => []];
+    /** @var array<string, list<array{file: string, partial: string, defaults: array}>> {function name=...} */
+    public array $functions = [];
+    public array $exportedNames = [];
+    public string $allTemplates = '';
+    public bool $usesLocale = false;
+    /** @var array<string, true> names of the variables which are assigned in PHP */
+    public array $phpAssigned = [];
+    /** things the runtime can't do for you */
+    private const PHP_NOTES = [
+        ['error', '~\bSmarty_Security\b|->\s*(?:enableSecurity|setSecurityPolicy)\s*\(|->\s*(?:security_policy|security)\s*=\s*(?!false)~i',
+            'the security policy of Smarty has NO effect anymore; if somebody else can edit the templates, use the sandbox of Twig'],
+        ['error', '~\bextends\s+\\\\?Smarty_(?:Resource|CacheResource)\w*|->\s*register_?Resource\s*\(~i',
+            'own template resources (database, ...) are not supported: convert the stored templates and use a Twig loader'],
+        ['error', '~->\s*(?:fetch|display|createTemplate)\s*\(\s*[\'"](?:string|eval):~i',
+            'inline Smarty template (string:/eval:), move it into a template file'],
+        ['warn', '~register_?Filter\s*\(\s*(?:[\'"](?:pre|post|variable)[\'"]|[\w\\\\]*::FILTER_(?:PRE|POST|VARIABLE))|register_(?:pre|post)filter\s*\(|(?:load_?Filter|addAutoloadFilters)\s*\(\s*[\'"](?:pre|post|variable)~i',
+            'pre, post & variable filters are ignored (they work with Smarty source code), change the templates instead'],
+        ['info', '~->\s*caching\s*=\s*(?!false|0\b)|->\s*setCaching\s*\(\s*(?!false|0\b|\w+::CACHING_OFF)~i',
+            'the output cache of Smarty is not emulated, every request renders the template'],
+        ['warn', '~register_?Default(?:Template|Plugin|Config)Handler\s*\(~i', 'default handlers are ignored'],
+    ];
+    /** @var array<string, true> $smarty->registerClass() */
+    public array $registeredClasses = [];
+    /** directories with the project's own Smarty plugins, relative to the project */
+    public array $pluginDirs = [];
+
+    /** @var array<string, string> relative path => source */
+    public array $templates = [];
+    /** @var array<string, string> relative path => converted source */
+    public array $output = [];
+    /** @var list<string> */
+    public array $phpFiles = [];
+    /** @var list<string> template directories, relative to the project */
+    public array $roots = [];
+    /** @var list<array{level: string, file: string, line: int, message: string}> */
+    public array $messages = [];
+    /** @var array<string, array<string, list<string>>> kind => name => locations */
+    public array $unknown = [];
+
+    private array $constants = [];
+    private array $phpFunctions = [];
+    private array $exporters = [];
+    private array $basenames = [];
+    private array $cache = [];
+
+    private const SKIP_DIRS = ['vendor', 'node_modules', '.git', '.svn', '.hg', '.idea', 'templates_c', 'compile', 'compiled', 'smarty-twig'];
+    /** plugins which are part of Smarty 2-5 */
+    private const BUNDLED = 'assign_debug_info block.textformat function.assign function.assign_debug_info function.config_load function.counter function.cycle function.debug function.eval function.fetch function.html_checkboxes '
+        . 'function.html_image function.html_options function.html_radios function.html_select_date function.html_select_time function.html_table function.mailto function.math function.popup function.popup_init '
+        . 'function.php function.include_php modifier.capitalize modifier.cat modifier.count modifier.count_characters modifier.count_paragraphs modifier.count_sentences modifier.count_words modifier.date_format '
+        . 'modifier.debug_print_var modifier.default modifier.escape modifier.explode modifier.implode modifier.indent modifier.join modifier.lower modifier.mb_wordwrap modifier.nl2br modifier.noprint modifier.number_format '
+        . 'modifier.regex_replace modifier.replace modifier.spacify modifier.string_format modifier.strip modifier.strip_tags modifier.truncate modifier.unescape modifier.upper modifier.wordwrap modifier.from_charset '
+        . 'modifier.to_charset modifier.json_encode modifier.round modifier.str_repeat modifier.strlen modifier.substr modifier.in_array modifier.split';
+
+    public function __construct(public string $dir)
+    {
+    }
+
+    // ---- scan
+
+    /**
+     * @param list<string> $extraSkip
+     * @param array<string, mixed> $override settings which win against the detected ones
+     */
+    public function scan(array $extraSkip = [], array $override = []): void
+    {
+        $files = $this->files($extraSkip);
+        foreach ($files as $file) {
+            if (str_ends_with($file, '.php') || str_ends_with($file, '.inc') || str_ends_with($file, '.phtml')) {
+                if (!preg_match('~\.tpl(\.cache)?\.php$~', $file)) {
+                    $this->phpFiles[] = $file;
+                    $this->scanPhp($file, (string)file_get_contents("$this->dir/$file"));
+                }
+            } elseif (str_ends_with($file, $this->tplExt)) {
+                $this->templates[$file] = (string)file_get_contents("$this->dir/$file");
+                $this->basenames[basename($file)] = true;
+            }
+        }
+        $this->allTemplates = implode("\n", $this->templates);
+        $this->pluginDirs = array_values(array_unique($this->pluginDirs));
+        foreach ($override as $k => $v) {
+            $this->$k = $v;
+        }
+        $this->findRoots();
+        $this->scanTemplates();
+    }
+
+    /** @return list<string> */
+    private function files(array $extraSkip): array
+    {
+        $out = [];
+        $walk = function (string $rel) use (&$walk, &$out, $extraSkip): void {
+            $abs = rtrim("$this->dir/$rel", '/');
+            // Smarty itself: only look for plugins which have been dropped into its plugins folder
+            if (is_file("$abs/Smarty.class.php") && ($rel !== '' || is_dir("$abs/sysplugins") || is_dir("$abs/internals"))) {
+                foreach (glob("$abs/plugins/*.php") ?: [] as $f) {
+                    $this->addPluginFile(ltrim("$rel/plugins/" . basename($f), '/'), true);
+                }
+
+                return;
+            }
+            if (is_file("$abs/src/Smarty.php") && is_file("$abs/src/debug.tpl") && $rel !== '') { // a bundled Smarty 5
+                return;
+            }
+            foreach (scandir($abs) ?: [] as $f) {
+                $path = ltrim("$rel/$f", '/');
+                if ($f === '.' || $f === '..' || is_link("$abs/$f") || in_array($path, $extraSkip, true)) {
+                    continue;
+                }
+                if (is_dir("$abs/$f")) {
+                    in_array($f, self::SKIP_DIRS, true) || $walk($path);
+                } else {
+                    $out[] = $path;
+                }
+            }
+        };
+        $walk('');
+
+        return $out;
+    }
+
+    private function addPluginFile(string $file, bool $inSmarty = false): bool
+    {
+        if (!preg_match('~(?:^|/)(function|block|modifier|modifiercompiler|insert|compiler|prefilter|postfilter|outputfilter)\.(\w+)\.php$~', $file, $m)) {
+            return false;
+        }
+        $type = $m[1] === 'modifiercompiler' ? 'modifier' : $m[1];
+        if ($inSmarty && (in_array("$type.$m[2]", explode(' ', self::BUNDLED), true) || $m[2] === 'htmlspecialchars' || $m[2] === 'trimwhitespace')) {
+            return false;
+        }
+        if ($type === 'compiler' || str_ends_with($type, 'filter') && $type !== 'outputfilter') {
+            $this->report('warn', $file, 0, "$type plugins generate Smarty specific code and have to be ported by hand");
+        }
+        $this->plugins[$type][$m[2]] = $file;
+        $this->pluginDirs[] = dirname($file);
+
+        return true;
+    }
+
+    private function scanPhp(string $file, string $src): void
+    {
+        $this->addPluginFile($file);
+        if (preg_match_all('~\bdefine\s*\(\s*[\'"](\w+)[\'"]|\bconst\s+(?:\w+\s+)?([A-Z_]\w*)\s*=~', $src, $m)) {
+            $this->constants += array_fill_keys(array_filter(array_merge($m[1], $m[2])), true);
+        }
+        if (preg_match_all('~\bfunction\s+&?\s*(\w+)\s*\(~', $src, $m)) {
+            $this->phpFunctions += array_fill_keys(array_map('strtolower', $m[1]), true);
+        }
+        if (preg_match_all('~(?:->|::)(?:assign|append)\w*\s*\(\s*[\'"](\w+)[\'"]~', $src, $m)) {
+            $this->phpAssigned += array_fill_keys($m[1], true);
+        }
+        $type = '(?:[\'"](\w+)[\'"]|\\\\?[\w\\\\]*Smarty\w*::PLUGIN_(\w+)|(?:self|static)::PLUGIN_(\w+))';
+        if (preg_match_all("~registerPlugin\\s*\\(\\s*$type\\s*,\\s*['\"](\\w+)['\"]~", $src, $all, PREG_SET_ORDER)) {
+            foreach ($all as $m) {
+                $this->plugins[str_replace('compiler', '', strtolower($m[1] . $m[2] . $m[3])) ?: 'compiler'][$m[4]] = $file;
+            }
+        }
+        if (preg_match_all('~register_(function|block|modifier)\s*\(\s*[\'"](\w+)[\'"]~', $src, $all, PREG_SET_ORDER)) {
+            foreach ($all as $m) {
+                $this->plugins[$m[1]][$m[2]] = $file;
+            }
+        }
+        if (preg_match('~(?:left_?delimiter\s*=\s*|setLeftDelimiter\s*\(\s*)([\'"])(.+?)\1~i', $src, $l) && preg_match('~(?:right_?delimiter\s*=\s*|setRightDelimiter\s*\(\s*)([\'"])(.+?)\1~i', $src, $r)) {
+            [$this->left, $this->right] = [stripslashes($l[2]), stripslashes($r[2])];
+        }
+        if (preg_match('~auto_literal\s*=\s*false|setAutoLiteral\s*\(\s*false~i', $src)) {
+            $this->autoLiteral = false;
+        }
+        if ($this->autoescape === 'off' && preg_match('~escape_html\s*=\s*true|setEscapeHtml\s*\(\s*true|default_modifiers\s*=[^;]*escape|setDefaultModifiers\s*\([^;]*escape~i', $src)) {
+            $this->autoescape = 'html';
+        }
+        if (preg_match_all('~(?:registerClass|register_class)\s*\(\s*[\'"](\w+)[\'"]~', $src, $m)) {
+            $this->registeredClasses += array_fill_keys($m[1], true);
+        }
+        if (stripos($src, 'smarty') !== false) {
+            foreach (self::PHP_NOTES as [$level, $regex, $message]) {
+                if (preg_match($regex, $src, $m, PREG_OFFSET_CAPTURE)) {
+                    $this->report($level, $file, substr_count($src, "\n", 0, $m[0][1]) + 1, $message);
+                }
+            }
+        }
+        $this->usesLocale = $this->usesLocale || str_contains($src, 'setlocale(');
+    }
+
+    /** Template directories are guessed from the {include}s, unless they are given. */
+    private function findRoots(): void
+    {
+        if (!$this->templates) {
+            return;
+        }
+        if (!$this->roots) {
+            $votes = [];
+            preg_match_all('~(?:file\s*=\s*|include\s+|extends\s+)["\']?(?:file:)?([\w][\w./-]*' . preg_quote($this->tplExt, '~') . ')~', $this->allTemplates, $m);
+            foreach (array_unique($m[1]) as $name) {
+                foreach (array_keys($this->templates) as $file) {
+                    if ($file === $name || str_ends_with($file, "/$name")) {
+                        $root = rtrim(substr($file, 0, -strlen($name)), '/');
+                        $votes[$root] = ($votes[$root] ?? 0) + 1 + substr_count($name, '/');
+                    }
+                }
+            }
+            foreach (array_keys($this->templates) as $file) { // directories which are called "templates" are a good guess, too
+                if (preg_match('~^(.*?/)?(templates?|tpl|tpls|views|smarty)(?=/)~i', $file, $m)) {
+                    $votes[$m[0]] = ($votes[$m[0]] ?? 0) + 0.1;
+                }
+            }
+            arsort($votes);
+            // a directory inside of a better candidate is only a sub directory
+            $top = $votes[''] ?? 0; // full paths, or the project is the template directory
+            unset($votes['']);
+            foreach ($votes as $root => $n) {
+                $root = (string)$root;
+                if ($top >= 1 && $n < $top / 2 && !preg_match('~(^|/)(templates?|tpls?|views|smarty)$~i', $root)) {
+                    continue;
+                }
+                foreach ($this->roots as $better) {
+                    if ($root === $better || str_starts_with("$root/", "$better/") || str_starts_with("$better/", "$root/")) {
+                        continue 2;
+                    }
+                }
+                $this->roots[] = $root;
+            }
+            $top >= 1 && $this->roots[] = '';
+        }
+        foreach (array_keys($this->templates) as $file) {
+            if ($this->rootOf($file) === null) {
+                $this->roots[] = dirname($file) === '.' ? '' : dirname($file);
+            }
+        }
+    }
+
+    private function rootOf(string $file): ?string
+    {
+        $best = null;
+        foreach ($this->roots as $root) {
+            if (($root === '' || str_starts_with($file, "$root/")) && ($best === null || strlen($root) > strlen($best))) {
+                $best = $root;
+            }
+        }
+
+        return $best;
+    }
+
+    private function scanTemplates(): void
+    {
+        $scanner = $this->scanner();
+        $includes = [];
+        foreach ($this->templates as $file => $src) {
+            if (preg_match_all('~(?:include|extends)\b[^}]*?(?:file\s*=\s*)?["\']?([\w./-]+' . preg_quote($this->tplExt, '~') . ')~', $src, $m)) {
+                $includes[$file] = array_map('basename', $m[1]);
+            }
+            if (preg_match_all('~(?:var\s*=\s*["\']?(\w+)|\$(\w+)\s*=)[^}]*\bscope\s*=\s*["\']?(?:parent|root|global|tpl_root)\b|\bscope\s*=\s*["\']?(?:parent|root|global)\b[^}]*var\s*=\s*["\']?(\w+)~', $src, $m)) {
+                $this->exporters[basename($file)] = true;
+                $this->exportedNames = array_values(array_unique(array_filter(array_merge($this->exportedNames, $m[1], $m[2], $m[3]))));
+            }
+            if (!str_contains($src, $this->left . 'function')) {
+                continue;
+            }
+            try {
+                $tokens = $scanner->tokenize($src);
+            } catch (ConvertError) {
+                continue; // reported later
+            }
+            foreach ($tokens as $i => $t) {
+                if ($t['type'] !== 'tag' || !preg_match('~^function\s+(.*)$~s', $t['value'], $m)) {
+                    continue;
+                }
+                try {
+                    $name = null;
+                    $defaults = [];
+                    foreach ((new SmartyExpr($m[1], $scanner))->attributes() as [$k, $v]) {
+                        if ($k === 'name' || ($k === null && $name === null)) {
+                            $name = (string)$v[1];
+                        } elseif ($k !== null) {
+                            $defaults[$k] = $v;
+                        }
+                    }
+                } catch (ConvertError) {
+                    continue;
+                }
+                if ($name !== null) {
+                    $body = '';
+                    for ($j = $i + 1; isset($tokens[$j]) && !($tokens[$j]['type'] === 'tag' && preg_match('~^/\s*function~', $tokens[$j]['value'])); ++$j) {
+                        $body .= $tokens[$j]['type'] . $tokens[$j]['value'];
+                    }
+                    $this->functions[$name][] = ['file' => $file, 'defaults' => $defaults, 'body' => md5($body), 'partial' => "_functions/$name$this->ext"];
+                }
+            }
+        }
+        foreach ($this->functions as $name => &$defs) {
+            if (count(array_unique(array_column($defs, 'body'))) > 1) { // same name, different code
+                foreach ($defs as &$d) {
+                    $d['partial'] = '_functions/' . preg_replace('~\W+~', '_', basename($d['file'], $this->tplExt)) . "_$name$this->ext";
+                }
+                unset($d);
+            }
+        }
+        unset($defs);
+        do { // templates which include an exporter are exporters, too
+            $n = count($this->exporters);
+            foreach ($this->exporters ? $includes : [] as $file => $list) {
+                if (array_intersect_key(array_flip($list), $this->exporters)) {
+                    $this->exporters[basename($file)] = true;
+                }
+            }
+        } while ($n !== count($this->exporters));
+    }
+
+    public function scanner(): SmartyScanner
+    {
+        return new SmartyScanner($this->left, $this->right, $this->autoLiteral);
+    }
+
+    // ---- convert
+
+    public function convert(): void
+    {
+        foreach ($this->templates as $file => $src) {
+            try {
+                $twig = (new TemplateConverter($this, $file, $this->scanner()))->convert($src);
+            } catch (ConvertError $e) {
+                $this->report('error', $file, 0, 'not converted: ' . $e->getMessage());
+                continue;
+            }
+            $this->output[$this->mapExtension($file)] = $twig;
+        }
+    }
+
+    // ---- called by the converter
+
+    public function report(string $level, string $file, int $line, string $message): void
+    {
+        $this->messages[] = compact('level', 'file', 'line', 'message');
+    }
+
+    public static function short(string $s): string
+    {
+        $s = trim(preg_replace('~\s+~', ' ', $s));
+
+        return mb_strlen($s) > 110 ? mb_substr($s, 0, 107) . '...' : $s;
+    }
+
+    public function isConstant(string $name): bool
+    {
+        return isset($this->constants[$name]) || (preg_match('~^[A-Z][A-Z0-9]*_?[A-Z0-9_]*$~', $name) && defined($name));
+    }
+
+    public function hasFunction(string $name): bool
+    {
+        return isset($this->phpFunctions[strtolower(basename(str_replace('\\', '/', $name)))]);
+    }
+
+    public function isTemplate(string $name): bool
+    {
+        return str_ends_with($name, $this->tplExt) && isset($this->basenames[basename($name)]);
+    }
+
+    public function mapExtension(string $name): string
+    {
+        return str_ends_with($name, $this->tplExt) ? substr($name, 0, -strlen($this->tplExt)) . $this->ext : $name;
+    }
+
+    /** ./foo.tpl & ../foo.tpl => path below the template directory */
+    public function resolveRelative(string $file, string $name): string
+    {
+        $root = (string)$this->rootOf($file);
+        $dir = dirname($file) === '.' ? '' : dirname($file);
+        $parts = [];
+        foreach (explode('/', "$dir/$name") as $p) {
+            if ($p === '..') {
+                array_pop($parts);
+            } elseif ($p !== '.' && $p !== '') {
+                $parts[] = $p;
+            }
+        }
+        $path = implode('/', $parts);
+        if ($root !== '' && !str_starts_with($path, "$root/")) {
+            $this->report('warn', $file, 0, "\"$name\" is outside of the template directory \"$root\"");
+
+            return $path;
+        }
+
+        return $root === '' ? $path : substr($path, strlen($root) + 1);
+    }
+
+    /** Twig only allows word characters: "foo-bar" => foo_bar, but that may exist already */
+    public function blockName(string $name): string
+    {
+        $id = preg_replace(['~\W~', '~^(?=\d)~'], '_', $name);
+
+        return $id !== $name && preg_match('~block\s+(?:name\s*=\s*)?["\']?' . $id . '\b(?!-)~', $this->allTemplates) ? preg_replace('~\W~', '__', $name) : $id;
+    }
+
+    /** @return string|null path of the included template, if it has blocks which are overridden by a template with {extends} */
+    public function includeWithOverriddenBlocks(string $file, string $name): ?string
+    {
+        $path = $this->findTemplate($file, $name);
+
+        return $path !== null && !preg_match('~' . preg_quote($this->left, '~') . 'extends\b~', $this->templates[$path]) && array_intersect_key($this->includedBlocks($path), $this->overriddenBlocks()) ? $path : null;
+    }
+
+    private function findTemplate(string $file, string $name): ?string
+    {
+        $name = preg_replace('~^file:~', '', $name);
+        if (preg_match('~^\.\.?/~', $name)) {
+            $name = $this->resolveRelative($file, $name);
+        }
+        foreach (array_unique([(string)$this->rootOf($file), ...$this->roots]) as $root) {
+            if (isset($this->templates[$path = ltrim("$root/$name", '/')])) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array<string, true> blocks of a template and the templates which are included there */
+    private function includedBlocks(string $file, array $parents = []): array
+    {
+        if (isset($this->cache["blocks $file"])) {
+            return $this->cache["blocks $file"];
+        }
+        if (isset($parents[$file])) { // recursive templates can't be inlined
+            return [];
+        }
+        $l = preg_quote($this->left, '~');
+        preg_match_all("~{$l}block\s+(?:name\s*=\s*)?[\"']?([\w-]+)~", $this->templates[$file], $m);
+        $blocks = array_fill_keys($m[1], true);
+        preg_match_all("~{$l}include\s+(?:file\s*=\s*)?[\"']?([\w./:-]+)~", $this->templates[$file], $m);
+        foreach (array_unique($m[1]) as $name) {
+            $path = $this->findTemplate($file, $name);
+            if ($path !== null) {
+                if (isset($parents[$path]) || $path === $file) {
+                    return [];
+                }
+                $blocks += $this->includedBlocks($path, $parents + [$file => true]);
+            }
+        }
+
+        return $this->cache["blocks $file"] = $blocks;
+    }
+
+    /** @return array<string, true> blocks of all templates with {extends} */
+    private function overriddenBlocks(): array
+    {
+        $blocks = &$this->cache['overridden'];
+        if ($blocks === null) {
+            $l = preg_quote($this->left, '~');
+            $blocks = [];
+            foreach ($this->templates as $src) {
+                if (preg_match("~{$l}extends\b~", $src) && preg_match_all("~{$l}block\s+(?:name\s*=\s*)?[\"']?([\w-]+)~", $src, $m)) {
+                    $blocks += array_fill_keys($m[1], true);
+                }
+            }
+        }
+
+        return $blocks;
+    }
+
+    /** is there another template which reads that variable? */
+    public function isReadElsewhere(string $re, string $file): bool
+    {
+        $this->cache[$re] ??= array_keys(array_filter($this->templates, static fn ($src) => (bool)preg_match("~$re~", $src)));
+
+        return array_diff($this->cache[$re], [$file]) !== [];
+    }
+
+    /** is there a template which extends $file and has the same block (without append, prepend) ? */
+    public function isOverridden(string $file, string $block): bool
+    {
+        $l = preg_quote($this->left, '~');
+        foreach ($this->templates as $f => $src) {
+            if ($f !== $file && preg_match("~{$l}extends\b[^\n]*\b" . preg_quote(basename($file), '~') . '~', $src)
+                && preg_match("~{$l}block\s+(?:name\s*=\s*)?[\"']?" . preg_quote($block, '~') . '\b(?![^\n]*\b(?:append|prepend)\b)~', $src)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** does {include file=$name} (or something in there) use {assign scope=parent}? null: dynamic name */
+    public function exportsVariables(?string $name): bool
+    {
+        return $name === null ? $this->exporters !== [] : isset($this->exporters[basename($name)]);
+    }
+
+    public function functionFor(string $name, string $file): array
+    {
+        foreach ($this->functions[$name] as $fn) {
+            if ($fn['file'] === $file) {
+                return $fn;
+            }
+        }
+
+        return $this->functions[$name][0];
+    }
+
+    public function addPartial(string $file, string $partial, string $code): void
+    {
+        $this->output[ltrim($this->rootOf($file) . "/$partial", '/')] ??= $code; // defined twice: the first one wins
+    }
+
+    public function unknownPlugin(string $kind, string $name, string $file, int $line): void
+    {
+        $this->unknown[$kind][$name][] = "$file:$line";
+    }
+
+    // ---- PHP side
+
+    /** "foo.tpl" => "foo.twig", require 'Smarty.class.php' => our bootstrap */
+    public function rewritePhp(string $file, string $src, string $bootstrap): string
+    {
+        $up = str_repeat('/..', substr_count($file, '/'));
+        $src = preg_replace_callback('~\b(?:require|include)(?:_once)?\b(?:(?!;|\?>).)*?(?:Smarty\.class|SmartyBC\.class|smarty/libs/bootstrap|smarty/libs/Autoloader)\.php[\'"]\s*\)?(\s*;)?~is',
+            static fn ($m) => "require_once __DIR__ . '$up/$bootstrap'" . ($m[1] ?? ''), $src) ?? $src;
+        if (!str_contains($src, $this->tplExt)) {
+            return $src;
+        }
+        $out = '';
+        $ext = preg_quote($this->tplExt, '~');
+        foreach (token_get_all($src) as $t) {
+            if (is_array($t) && $t[0] === T_CONSTANT_ENCAPSED_STRING && preg_match("~^(['\"])(.*)$ext\\1$~s", $t[1], $m)) {
+                $known = $m[2] === '' || preg_match('~[/_.-]$~', $m[2]) || $this->isTemplate($m[2] . $this->tplExt);
+                $out .= $known ? $m[1] . $m[2] . $this->ext . $m[1] : $t[1];
+            } elseif (is_array($t) && $t[0] === T_ENCAPSED_AND_WHITESPACE && str_ends_with($t[1], $this->tplExt)) {
+                $out .= substr($t[1], 0, -strlen($this->tplExt)) . $this->ext;
+            } else {
+                $out .= is_array($t) ? $t[1] : $t;
+            }
+        }
+
+        return $out;
+    }
+
+    /** smarty/smarty => twig/twig */
+    public function rewriteComposer(string $json, string $bootstrap): ?string
+    {
+        $c = json_decode($json);
+        if (!$c instanceof stdClass) {
+            return null;
+        }
+        $found = false;
+        foreach (['require', 'require-dev'] as $k) {
+            foreach (isset($c->$k) ? array_keys((array)$c->$k) : [] as $package) {
+                if ($package === 'smarty/smarty') {
+                    unset($c->$k->{$package});
+                    $found = true;
+                }
+            }
+        }
+        if (!$found) {
+            return null;
+        }
+        $c->require ??= new stdClass();
+        $c->require->{'twig/twig'} ??= '^3.21';
+        $c->autoload ??= new stdClass();
+        $c->autoload->files = array_values(array_unique(array_merge($c->autoload->files ?? [], [$bootstrap])));
+
+        return json_encode($c, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+    }
+
+    public function bootstrap(): string
+    {
+        $dirs = implode('', array_map(static fn ($d) => "\n    __DIR__ . " . var_export('/../' . $d, true) . ',', $this->pluginDirs));
+        $ext = var_export($this->ext, true);
+        $tplExt = var_export($this->tplExt, true);
+        $escape = $this->autoescape === 'off' ? 'false' : "'html'";
+
+        return <<<PHP
+        <?php
+        /**
+         * Generated by smarty2twig: "new Smarty()" gives you a Twig based drop-in replacement from now on.
+         * It has to be loaded before the real Smarty class.
+         */
+
+        foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/vendor/autoload.php'] as \$autoload) {
+            if (!class_exists(Twig\\Environment::class) && is_file(\$autoload)) {
+                require_once \$autoload;
+            }
+        }
+        if (!class_exists(Twig\\Environment::class)) {
+            throw new RuntimeException('Twig is missing, please run: composer require twig/twig:^3.21');
+        }
+        if (class_exists('Smarty', false) && !class_exists('SmartyTwig', false)) {
+            throw new RuntimeException('The original Smarty class is already loaded, ' . __FILE__ . ' has to be included first.');
+        }
+
+        require_once __DIR__ . '/SmartyTwig.php';
+
+        SmartyTwig::\$twigExt = $ext;
+        SmartyTwig::\$tplExt = $tplExt;
+        SmartyTwig::\$defaultAutoescape = $escape;
+        SmartyTwig::\$defaultPluginDirs = [$dirs
+        ];
+
+        foreach (['Smarty', 'SmartyBC', 'Smarty_Internal_Template', 'Smarty_Internal_Data', 'Smarty_Data', 'Smarty\\Smarty', 'Smarty\\Template', 'Smarty\\Data'] as \$alias) {
+            class_exists(\$alias, false) || class_alias(SmartyTwig::class, \$alias);
+        }
+        foreach (['Smarty_Security', 'Smarty_Resource', 'Smarty_Resource_Custom', 'Smarty_CacheResource', 'Smarty_CacheResource_Custom', 'Smarty_CacheResource_KeyValueStore'] as \$alias) {
+            class_exists(\$alias, false) || class_alias(SmartyTwigStub::class, \$alias); // no function, but classes which extend them can be loaded
+        }
+        foreach (['SmartyException', 'SmartyCompilerException', 'Smarty\\Exception'] as \$alias) {
+            class_exists(\$alias, false) || class_alias(SmartyTwigException::class, \$alias);
+        }
+
+        PHP;
+    }
+}

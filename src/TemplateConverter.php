@@ -1,0 +1,2187 @@
+<?php
+declare(strict_types=1);
+
+/** An open {block tag}; holds the converted children until it is closed. */
+final class Frame
+{
+    /** @var list<array> [t,text,isLiteral,strip] | [c,code,out|stmt|tag,keepNewline] | [g,Frame] */
+    public array $items = [];
+    /** variables assigned somewhere / unconditionally in here */
+    public array $assigned = [];
+    public array $defined = [];
+    public array $x = [];
+
+    public function __construct(public string $tag, public int $line = 0, public int $pos = 0)
+    {
+    }
+}
+
+/** Converts one Smarty template. */
+final class TemplateConverter
+{
+    private const TWIG_FUNCTIONS = ['attribute', 'block', 'constant', 'cycle', 'date', 'dump', 'enum', 'enum_cases', 'html_classes', 'include', 'max', 'min', 'parent', 'random', 'range', 'source', 'template_from_string'];
+    private const TWIG_FILTERS = ['abs', 'batch', 'capitalize', 'column', 'convert_encoding', 'data_uri', 'date', 'date_modify', 'default', 'e', 'escape', 'filter', 'find', 'first', 'format', 'invoke', 'join',
+        'json_encode', 'keys', 'last', 'length', 'lower', 'map', 'merge', 'nl2br', 'number_format', 'raw', 'reduce', 'replace', 'reverse', 'round', 'shuffle', 'slice', 'sort', 'spaceless', 'split', 'striptags', 'title', 'trim', 'upper', 'url_encode'];
+    private const RESERVED = ['and', 'or', 'xor', 'not', 'in', 'is', 'matches', 'starts', 'ends', 'has', 'true', 'false', 'null', 'none', 'TRUE', 'FALSE', 'NULL', 'NONE', '_self', '_context', '_charset', 'if'];
+    private const RUNTIME_FUNCTIONS = ['counter', 'html_options', 'html_radios', 'html_checkboxes', 'html_image', 'html_table', 'html_select_date', 'html_select_time', 'mailto', 'math', 'fetch'];
+    private const RUNTIME_FILTERS = ['truncate', 'regex_replace', 'spacify', 'strip', 'strip_tags', 'indent', 'wordwrap', 'mb_wordwrap', 'count_characters', 'count_words', 'count_sentences', 'count_paragraphs', 'unescape', 'from_charset', 'to_charset', 'debug_print_var'];
+    private const STRFTIME = ['a' => 'D', 'A' => 'l', 'd' => 'd', 'e' => 'j', 'u' => 'N', 'w' => 'w', 'V' => 'W', 'b' => 'M', 'h' => 'M', 'B' => 'F', 'm' => 'm', 'G' => 'o', 'y' => 'y', 'Y' => 'Y', 'H' => 'H', 'k' => 'G', 'I' => 'h', 'l' => 'g',
+        'M' => 'i', 'p' => 'A', 'P' => 'a', 'r' => 'h:i:s A', 'R' => 'H:i', 'S' => 's', 'T' => 'H:i:s', 'X' => 'H:i:s', 'z' => 'O', 'Z' => 'T', 'c' => 'D M j H:i:s Y', 'D' => 'm/d/y', 'F' => 'Y-m-d', 's' => 'U', 'x' => 'm/d/y', 'n' => "\n", 't' => "\t", '%' => '%'];
+
+    // operator precedence of the generated code; everything below 100 gets parentheses in front of a filter
+    private const PRIMARY = 100;
+    private const MUL = 60;
+    private const ADD = 30;
+    private const CONCAT = 28;
+    private const CMP = 20;
+    private const NOT = 16;
+    private const AND = 15;
+    private const OR = 10;
+    private const LOW = 0;
+
+    private string $src = '';
+    /** @var list<Frame> */
+    private array $stack = [];
+    /** @var list<Frame> open loops, innermost last */
+    private array $loops = [];
+    /** closed loops: name => twig source expression */
+    private array $closedLoops = [];
+    /** loop variables which are gone: name => line */
+    private array $goneVars = [];
+    private array $renamed = [];
+    /** code which has to go in front of the current tag */
+    private array $pre = [];
+    private int $line = 1;
+    private int $pos = 0;
+    private int $end = 0;
+    private int $strip = 0;
+    private int $counter = 0;
+    private bool $isChild = false;
+
+    public function __construct(private Project $project, private string $file, private SmartyScanner $scan)
+    {
+    }
+
+    public function convert(string $src): string
+    {
+        $code = $this->render($this->uniqueBlocks($this->items($src)), true);
+
+        // the PHP tag in front of the compiled template eats the first newline
+        return str_contains($src, $this->scan->l . 'block') ? $code : preg_replace('~^\r?\n~', '', $code);
+    }
+
+    private function items(string $src): array
+    {
+        $this->src = $src;
+        $this->stack = [new Frame('root')];
+        $this->run($this->scan->tokenize($src));
+        while (count($this->stack) > 1) {
+            $f = end($this->stack);
+            $this->report('error', 'unclosed {' . $f->tag . '}', $f->line);
+            $this->line = $f->line;
+            $this->close($f->tag);
+        }
+
+        return $this->isChild ? $this->filterChild($this->stack[0]->items) : $this->stack[0]->items;
+    }
+
+    /** {block}s of an included file can be overridden in Smarty, but not in Twig. So put the file right in here: {% with {params} %}...{% endwith %} */
+    private function inlineInclude(string $file, array $vars): void
+    {
+        $f = $this->push('inline');
+        $this->mark('with' . ($vars ? ' ' . $this->hash($vars) : ''), str_contains($this->project->templates[$file], $this->scan->l . 'block'));
+        $this->strip && $this->mark('nostrip', true);
+        [$messages, $unknown] = [$this->project->messages, $this->project->unknown]; // the file is converted on its own, too
+        $f->items = array_merge($f->items, (new self($this->project, $file, $this->scan))->items($this->project->templates[$file]));
+        [$this->project->messages, $this->project->unknown] = [$messages, $unknown];
+        $this->strip && $this->mark('endnostrip');
+        $this->mark('endwith');
+        array_pop($this->stack);
+        $this->add(['g', $f]);
+        $this->report('info', "$file is inlined, because other templates override its {block}s");
+    }
+
+    private function report(string $level, string $message, ?int $line = null): void
+    {
+        $this->project->report($level, $this->file, $line ?? $this->line, $message);
+    }
+
+    // ================================================================================================== output buffer
+
+    private function top(): Frame
+    {
+        return $this->stack[count($this->stack) - 1];
+    }
+
+    private function push(string $tag): Frame
+    {
+        return $this->stack[] = new Frame($tag, $this->line, $this->pos);
+    }
+
+    private function add(array $item): void
+    {
+        $top = $this->top();
+        foreach ($this->pre as $p) {
+            $top->items[] = $p;
+        }
+        $this->pre = [];
+        $top->items[] = $item;
+    }
+
+    private function stmt(string $code): void
+    {
+        $this->add(['c', '{% ' . $code . ' %}', 'stmt', false]);
+    }
+
+    private function mark(string $code, bool $keepNewline = false): void
+    {
+        $this->add(['c', $code === '' ? '' : '{% ' . $code . ' %}', 'tag', $keepNewline]);
+    }
+
+    private function out(array $ast, bool $nofilter = false): void
+    {
+        [$code, $prec] = $this->e($ast, true);
+        if (($this->project->autoescape === 'raw' && $this->needsRaw($ast)) || ($nofilter && $this->project->autoescape === 'html')) {
+            $code = ($prec < self::PRIMARY ? "($code)" : $code) . '|raw';
+        }
+        $this->add(['c', '{{ ' . $code . ' }}', 'out', false]);
+    }
+
+    private function needsRaw(array $ast): bool
+    {
+        if ($ast[0] === 'mod' && isset($this->project->plugins['modifier'][$ast[1]])) {
+            return true; // the project's own version, even if it's called "escape"
+        }
+
+        return match ($ast[0]) {
+            'num', 'loopprop', 'str', 'bin', 'is', 'not', 'inc', 'tag', 'raw' => false,
+            'mod' => $ast[1] === 'escape'
+                ? !in_array($this->literal($ast[3][0] ?? ['str', 'html']), ['html', 'url', 'urlpathinfo', ...($this->project->exactEscape ? [] : ['htmlall', 'js', 'javascript'])], true)
+                : !in_array($ast[1], ['htmlspecialchars', 'htmlentities', 'count', 'sizeof', 'strlen', 'date_format', 'number_format', 'urlencode', 'rawurlencode', 'intval', 'nl2br'], true),
+            'func' => !in_array(strtolower($ast[1]), ['count', 'sizeof', 'strlen', 'date', 'time', 'number_format', 'htmlspecialchars', 'htmlentities', 'urlencode', 'rawurlencode', 'intval'], true),
+            default => true,
+        };
+    }
+
+    /** Twig doesn't allow output outside of blocks in templates with {% extends %}, Smarty silently ignores it. */
+    private function filterChild(array $items): array
+    {
+        $out = [];
+        foreach ($items as $item) {
+            if ($item[0] === 't') {
+                if (trim($item[1]) === '') {
+                    $out[] = $item;
+                } else {
+                    $this->report('info', 'dropped text outside of {block} (Smarty ignores it, too): ' . Project::short($item[1]), 0);
+                }
+            } elseif ($item[0] === 'c') {
+                if ($item[2] !== 'out') {
+                    $out[] = $item;
+                } else {
+                    $this->report('info', 'dropped output outside of {block} (Smarty ignores it, too): ' . Project::short($item[1]), 0);
+                }
+            } elseif (in_array($item[1]->tag, ['block', 'capture', 'sub'], true)) {
+                $out[] = $item;
+            } else {
+                $blocks = $item[1]->tag === 'if' ? $this->blocksIn($item[1]) : [];
+                foreach (array_keys($blocks) as $name) {
+                    $out[] = ['c', "{% block $name %}", 'tag', true];
+                    array_push($out, ...$this->conditionalBlock($item[1], $name));
+                    $out[] = ['c', '{% endblock %}', 'tag', false];
+                    $out[] = ['t', "\n", false, false];
+                }
+                if ($blocks) {
+                    $this->removeBlocks($item[1]);
+                }
+                $item[1]->items = $this->filterChild($item[1]->items);
+                if (!$blocks || array_filter($item[1]->items, static fn ($i) => $i[0] === 'g' || ($i[0] === 'c' && $i[2] === 'stmt'))) {
+                    $out[] = $item;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** {if a}{block x}..{/block}{/if} in a child template is not possible in Twig => {% block x %}{% if a %}..{% else %}{{ parent() }}{% endif %}{% endblock %} */
+    private function conditionalBlock(Frame $if, string $name): array
+    {
+        $out = $content = [];
+        $hasElse = false;
+        foreach ($if->items as $i => $item) {
+            if ($item[0] === 'c' && preg_match('~^\{% (if|elseif|else|endif)\b~', $item[1], $m)) {
+                if ($i > 0) {
+                    array_push($out, ...($content ?: [['c', '{{ parent() }}', 'out', false]]));
+                }
+                if ($m[1] === 'endif' && !$hasElse) {
+                    array_push($out, ['c', '{% else %}', 'tag', false], ['c', '{{ parent() }}', 'out', false]);
+                }
+                $hasElse = $hasElse || $m[1] === 'else';
+                $item[3] = true;
+                $out[] = $item;
+                $content = [];
+            } elseif ($item[0] === 'g' && $item[1]->tag === 'block' && $item[1]->x['name'] === $name) {
+                $content = array_slice($item[1]->items, 1, -1);
+            } elseif ($item[0] === 'g' && $item[1]->tag === 'if' && isset($this->blocksIn($item[1])[$name])) {
+                $content = $this->conditionalBlock($item[1], $name);
+            }
+        }
+
+        return $out;
+    }
+
+    /** Smarty allows to use a block name more than once, Twig doesn't. */
+    private function uniqueBlocks(array $items): array
+    {
+        if ($this->isChild) { // overridden twice: the first one is the child of the second one
+            $first = [];
+            foreach ($items as $i => $item) {
+                if ($item[0] !== 'g' || $item[1]->tag !== 'block') {
+                    continue;
+                }
+                $name = $item[1]->x['name'];
+                if (!isset($first[$name])) {
+                    $first[$name] = $i;
+                    continue;
+                }
+                $isParent = static fn (array $c) => $c[0] === 'c' && $c[1] === '{{ parent() }}';
+                $second = array_slice($item[1]->items, 1, -1);
+                $prefix = $item[1]->x['mode'] === 'append' ? [array_shift($second)] : [];
+                $suffix = $item[1]->x['mode'] === 'prepend' ? [array_pop($second)] : [];
+                $child = $items[$first[$name]][1];
+                $merged = [];
+                foreach (array_slice($child->items, 1, -1) as $c) {
+                    $isParent($c) ? array_push($merged, ...$second) : $merged[] = $c;
+                }
+                $child->items = array_merge([$child->items[0]], $prefix, $merged, $suffix, [end($child->items)]);
+                unset($items[$i]);
+                $this->report('info', "merged the two {block name=$name}", $item[1]->line);
+            }
+        }
+        $seen = [];
+        $walk = function (array $items) use (&$walk, &$seen): array {
+            foreach ($items as $i => $item) {
+                if ($item[0] !== 'g') {
+                    continue;
+                }
+                $f = $item[1];
+                if ($f->tag === 'block' && $f->items && str_starts_with($f->items[0][1], '{% block ')) {
+                    $name = $f->x['name'];
+                    $code = $this->render(array_slice($f->items, 1, -1));
+                    if (isset($seen[$name]) && $seen[$name] === $code) {
+                        $items[$i] = ['c', "{{ block('$name') }}", 'out', false];
+                        continue;
+                    }
+                    if (isset($seen[$name])) {
+                        for ($n = 2; isset($seen["{$name}_$n"]); ++$n);
+                        $overridden = $this->project->isReadElsewhere('\bblock\s+(?:name\s*=\s*)?["\']?' . $name . '\b', $this->file);
+                        $this->report($overridden ? 'warn' : 'info', "{block name=$name} exists twice, the second one is now called \"{$name}_$n\"" . ($overridden ? ', please check if it has to be overridden, too' : ''), $f->line);
+                        $name .= "_$n";
+                        $f->items[0][1] = "{% block $name %}";
+                    }
+                    $seen[$name] = $code;
+                }
+                $f->items = $walk($f->items);
+            }
+
+            return array_values($items);
+        };
+
+        return $walk(array_values($items));
+    }
+
+    private function blocksIn(Frame $if): array
+    {
+        $names = [];
+        foreach ($if->items as $item) {
+            if ($item[0] === 'g' && $item[1]->tag === 'block') {
+                $names[$item[1]->x['name']] = true;
+            } elseif ($item[0] === 'g' && $item[1]->tag === 'if') {
+                $names += $this->blocksIn($item[1]);
+            }
+        }
+
+        return $names;
+    }
+
+    private function removeBlocks(Frame $if): void
+    {
+        $if->items = array_values(array_filter($if->items, static fn ($i) => $i[0] !== 'g' || $i[1]->tag !== 'block'));
+        foreach ($if->items as $k => $item) {
+            if ($item[0] === 'g' && $item[1]->tag === 'if' && $this->blocksIn($item[1])) {
+                $this->removeBlocks($item[1]);
+            }
+        }
+    }
+
+    private function render(array $items, bool $isFile = false): string
+    {
+        $segments = [];
+        $walk = static function (array $items) use (&$walk, &$segments): void {
+            foreach ($items as $item) {
+                if ($item[0] === 'g') {
+                    $walk($item[1]->items);
+                } elseif ($item[1] !== '') {
+                    $last = count($segments) - 1;
+                    if ($item[0] === 't' && $last >= 0 && $segments[$last][0] === 't' && array_slice($segments[$last], 2) === array_slice($item, 2)) {
+                        $segments[$last][1] .= $item[1];
+                    } else {
+                        $segments[] = $item;
+                    }
+                }
+            }
+        };
+        $walk($items);
+        $segments = $this->moveComments($segments, $isFile);
+
+        $out = '';
+        foreach ($segments as $i => $s) {
+            if ($s[0] === 'c') {
+                $out .= $s[1];
+                continue;
+            }
+            $prev = $segments[$i - 1] ?? null;
+            $text = $s[1];
+            if ($s[3] && $prev && (($prev[0] === 'c' && !str_starts_with($prev[1], '{#')) || str_ends_with($out, '{% endnostrip %}')) && preg_match('~^[ \t]*[\r\n]~', $text)) {
+                $out = preg_replace('~\s?(?<!-)([%}#]\})$~', ' -$1', $out); // {strip}: the indentation after a tag has to go, too
+            } elseif ($prev && $text[0] === "\n" && $this->keepsNewline($segments, $i - 1)) {
+                $text = "\n" . $text; // Twig eats the first newline after a tag, Smarty doesn't in this case
+            }
+            $out .= $this->escapeText($text, $s[2], ($segments[$i + 1][0] ?? '') === 'c', $s[2] && $this->isStripped($segments, $i));
+        }
+
+        return $out;
+    }
+
+    private function keepsNewline(array $segments, int $i): bool
+    {
+        $s = $segments[$i];
+        if ($s[1] !== '{% endstrip %}') {
+            return $s[0] === 'c' && $s[3];
+        }
+        for (--$i; $i > 0; --$i) { // {/strip} itself doesn't create any PHP code, so it depends on what's in front of it
+            [$type, $code] = $segments[$i];
+            if (!str_starts_with($code, '{#') && !($type === 't' && $segments[$i][3] && trim($code) === '' && str_contains($code, "\n"))) {
+                break;
+            }
+        }
+
+        return $segments[$i][0] === 't' || $segments[$i][2] === 'out' || $segments[$i][3];
+    }
+
+    /** Smarty drops comments including the next newline before anything else happens to the text around them. */
+    private function moveComments(array $segments, bool $isFile): array
+    {
+        $isComment = static fn (?array $s) => $s && $s[0] === 'c' && str_starts_with($s[1], '{#');
+        for ($i = 0; $i < count($segments) - 1; ++$i) {
+            if (!$isComment($segments[$i]) || $segments[$i + 1][0] !== 't' || $segments[$i + 1][2]) {
+                continue;
+            }
+            $text = $segments[$i + 1][1];
+            if ($segments[$i + 1][3]) { // {strip}: text + comment + text => text + comment
+                $segments[$i + 1][1] = preg_replace('~^\r?\n~', '', $text);
+                [$segments[$i], $segments[$i + 1]] = [$segments[$i + 1], $segments[$i]];
+                if ($i > 0 && $segments[$i - 1][0] === 't' && array_slice($segments[$i - 1], 2) === array_slice($segments[$i], 2)) {
+                    $segments[$i - 1][1] .= $segments[$i][1];
+                    array_splice($segments, $i, 1);
+                    --$i;
+                }
+            } elseif (preg_match('~^\r?\n\r?\n~', $text)) {
+                for ($k = $i - 1; $k >= 0 && $isComment($segments[$k]); --$k);
+                if ($k < 0 ? $isFile : $segments[$k][0] === 'c' && $segments[$k][2] !== 'out' && !$segments[$k][3]) { // {/if}{* comment *}: there is another newline after the tag
+                    $segments[$i + 1][1] = preg_replace('~^\r?\n~', '', $text);
+                }
+            }
+        }
+
+        return array_values(array_filter($segments, static fn ($s) => $s[1] !== ''));
+    }
+
+    private function isStripped(array $segments, int $i): bool
+    {
+        return ($segments[$i][4] ?? false) && str_contains($segments[$i][1], "\n");
+    }
+
+    private function escapeText(string $s, bool $literal, bool $beforeCode, bool $noStrip): string
+    {
+        $n = preg_match_all('~\{[{%#]~', $s);
+        if (($n > 2 || ($literal && $n > 0)) && !str_contains($s, 'endverbatim')) {
+            $s = '{% verbatim %}' . $s . '{% endverbatim %}';
+        } else {
+            $s = preg_replace('~\{[{%#]~', "{{ '$0' }}", $s);
+            if ($beforeCode && str_ends_with($s, '{')) { // "{" . "{{ foo }}"
+                $s = substr($s, 0, -1) . "{{ '{' }}";
+            }
+        }
+        if ($noStrip) {
+            $s = '{% nostrip %}' . ($s[0] === "\n" ? "\n" : '') . $s . '{% endnostrip %}';
+        }
+
+        return $s;
+    }
+
+    // ================================================================================================== tags
+
+    private function run(array $tokens): void
+    {
+        $base = $this->line - 1;
+        $outer = [$this->line, $this->pos, $this->end];
+        $isRoot = $base === 0 && count($this->stack) === 1;
+        foreach ($tokens as $t) {
+            $this->line = $base + $t['line'];
+            if ($isRoot) {
+                [$this->pos, $this->end] = [$t['pos'], $t['end']];
+            }
+            switch ($t['type']) {
+                case 'text':
+                    $this->add(['t', $t['value'], false, $this->strip > 0]);
+                    break;
+                case 'literal':
+                    $this->add(['t', $t['value'], true, false, $this->strip > 0]);
+                    break;
+                case 'comment':
+                    $this->add(['c', '{#' . str_replace(['#}', '{#'], ['# }', '{ #'], $t['value']) . '#}', 'tag', false]);
+                    break;
+                case 'php':
+                    $this->todo('{php}' . $t['value'] . '{/php}', '{php} blocks have to be moved into PHP code');
+                    break;
+                case 'tag':
+                    $depth = count($this->stack);
+                    try {
+                        $this->pre = [];
+                        $this->tag($t['value']);
+                    } catch (ConvertError $e) {
+                        $this->pre = [];
+                        $this->recover($t['value'], $e->getMessage(), $depth);
+                    }
+            }
+        }
+        [$this->line, $this->pos, $this->end] = $outer;
+    }
+
+    private function todo(string $source, string $why): void
+    {
+        $this->report('error', $why . ': ' . Project::short($source));
+        $this->add(['c', '{# TODO smarty2twig: ' . str_replace(['#}', '{#'], ['# }', '{ #'], $source) . ' (' . str_replace('#}', '# }', $why) . ') #}', 'tag', false]);
+    }
+
+    /** A tag could not be converted: leave a TODO, but keep the block structure intact. */
+    private function recover(string $body, string $why, int $depth): void
+    {
+        while (count($this->stack) > $depth) {
+            array_pop($this->stack);
+        }
+        $this->todo($this->scan->l . $body . $this->scan->r, $why);
+        if (preg_match('~^(if|foreach|section|for|while)\b~', $body, $m)) {
+            $f = $this->push($m[1]);
+            if ($m[1] === 'if') {
+                $this->mark('if false');
+            } else {
+                $f->x = ['kind' => $m[1], 'item' => '_', 'name' => null, 'src' => '[]', 'key' => null, 'open' => fn () => 'for _ in []'];
+                $this->mark('');
+                $this->loops[] = $f;
+            }
+        } elseif (preg_match('~^(elseif|else\s+if)\b~', $body)) {
+            $this->mark('elseif false');
+        } elseif (preg_match('~^(capture|block|function)\b~', $body, $m)) {
+            $f = $this->push($m[1]);
+            $f->x = ['names' => ['capture_unknown_' . ++$this->counter], 'append' => null, 'name' => 'unknown_' . $this->counter, 'mode' => '', 'loops' => $this->loops];
+        } elseif (preg_match('~^(\w+)~', $body, $m) && $this->isBlockPlugin($m[1])) {
+            $this->push($m[1])->x = ['close' => ''];
+        }
+    }
+
+    private function isBlockPlugin(string $name): bool
+    {
+        return isset($this->project->plugins['block'][$name]) || preg_match('~' . preg_quote($this->scan->l, '~') . '\s*/' . $name . '\b~', $this->src);
+    }
+
+    private function tag(string $body): void
+    {
+        if ($body === '$smarty.block.child') {
+            $this->blockChild();
+
+            return;
+        }
+        if (preg_match('~^/\s*(\w+)~', $body, $m)) {
+            $this->close($m[1]);
+
+            return;
+        }
+        if (!preg_match('~^([A-Za-z_]\w*)(.*)$~s', $body, $m)) {
+            $this->expressionTag($body);
+
+            return;
+        }
+        [, $name, $rest] = $m;
+        if (in_array($name, ['if', 'elseif', 'while'], true)) {
+            $this->{'tag' . ucfirst($name)}($rest);
+
+            return;
+        }
+        if ($name === 'else' && preg_match('~^\s+if\b(.*)$~s', $rest, $m)) {
+            $this->tagElseif($m[1]);
+
+            return;
+        }
+        if (preg_match('~^(\\\\\w|::|\()~', $rest) && !isset($this->project->functions[$name])) { // {foo($x)} {Foo::bar()}
+            $this->expressionTag($body);
+
+            return;
+        }
+        if (trim($rest) === '' && $this->project->isConstant($name)) {
+            $this->out(['bare', $name]);
+
+            return;
+        }
+        $method = 'tag' . str_replace('_', '', ucwords($name, '_'));
+        if (method_exists($this, $method) && !isset($this->project->plugins['function'][$name])) {
+            $this->$method($this->parse($rest));
+
+            return;
+        }
+        $x = $this->parse($rest);
+        if ($mm = $x->match('->(\w+)')) { // {object->method foo=1}
+            $attrs = $x->attributes();
+            if ($this->isBlockPlugin($name)) {
+                $this->openBlockPlugin($name, "$name->$mm[1]", $attrs);
+            } else {
+                $this->out(['raw', 'smarty_object(' . $this->str($name) . ', ' . $this->str($mm[1]) . ', ' . $this->hash($attrs) . ')', self::PRIMARY]);
+            }
+
+            return;
+        }
+        if (isset($this->project->functions[$name])) {
+            $this->callTemplateFunction($name, $x->attributes());
+
+            return;
+        }
+        if ($this->isBlockPlugin($name)) {
+            $this->openBlockPlugin($name, $name, $x->attributes());
+
+            return;
+        }
+        $mods = $x->modifiers(['raw', '', self::PRIMARY]); // {foo|upper bar=1}
+        $attrs = $x->attributes();
+        $this->out($this->replaceRaw($mods, $this->pluginCall($name, $attrs)));
+    }
+
+    private function replaceRaw(array $mods, array $call): array
+    {
+        return $mods[0] === 'mod' ? ['mod', $mods[1], $this->replaceRaw($mods[2], $call), $mods[3]] : $call;
+    }
+
+    private function parse(string $s): SmartyExpr
+    {
+        return new SmartyExpr($s, $this->scan);
+    }
+
+    private function done(SmartyExpr $x): void
+    {
+        if (!$x->eof()) {
+            $x->fail('unexpected input');
+        }
+    }
+
+    /** {$foo}, {$foo = 1}, {"bar"|upper}, {foo($x)}, {#config#} */
+    private function expressionTag(string $body): void
+    {
+        $x = $this->parse($body);
+        if ($body[0] === '$') {
+            $target = $x->variable();
+            if ($x->match('\s*=(?![=>])\s*')) {
+                $value = $x->expr();
+                $this->assign($target, $value, $this->named($x->attributes()));
+
+                return;
+            }
+            $x->p = 0;
+        }
+        $ast = $x->expr();
+        $flags = array_map(static fn ($a) => $a[1][1] ?? null, $x->attributes());
+        if ($ast[0] === 'inc') { // {$i++}
+            [, $var, $op, $prefix] = $ast;
+            $set = ['c', '{% set ' . $this->wname($var) . ' = ' . $this->vname($var) . " $op 1 %}", 'stmt', false];
+            $this->assigned($var);
+            $prefix && $this->add($set);
+            $this->out(['var', $var]);
+            $prefix || $this->add($set);
+
+            return;
+        }
+        $this->out($ast, in_array('nofilter', $flags, true));
+    }
+
+    // ---- attributes
+
+    private function named(array $attrs): array
+    {
+        $out = [];
+        foreach ($attrs as [$k, $v]) {
+            $k === null ? $out[] = $v : $out[$k] = $v;
+        }
+
+        return $out;
+    }
+
+    /** static string value of an attribute, null if it's dynamic */
+    private function literal(?array $ast): ?string
+    {
+        return $ast !== null && in_array($ast[0], ['str', 'bare', 'num', 'const'], true) ? $ast[1] : null;
+    }
+
+    /** name of a variable given as foo, "foo" or $foo */
+    private function varName(?array $ast, string $what): string
+    {
+        $name = $ast !== null && $ast[0] === 'var' ? $ast[1] : $this->literal($ast);
+        if ($name === null || !preg_match('~^[A-Za-z_]\w*$~', $name)) {
+            throw new ConvertError("$what has to be a simple name");
+        }
+
+        return $name;
+    }
+
+    /** {foo: 1, 'b-c': 2} */
+    private function hash(array $attrs): string
+    {
+        $out = [];
+        foreach ($attrs as [$k, $v]) {
+            [$k, $v] = $k === null ? [(string)$this->literal($v), ['const', 'true']] : [$k, $v];
+            $out[] = $this->key($k) . ': ' . $this->c($v);
+        }
+
+        return $out ? '{' . implode(', ', $out) . '}' : '{}';
+    }
+
+    private function key(string $k): string
+    {
+        return preg_match('~^[A-Za-z_]\w*$~', $k) && !in_array(strtolower($k), self::RESERVED, true) ? $k : $this->str($k);
+    }
+
+    // ---- if
+
+    private function condition(string $s): string
+    {
+        $x = $this->parse($s);
+        if (preg_match('~^\s*(\()?\s*(?=\$[\w.]+\s*=(?![=>]))~', $s, $m)) { // {if $x = foo()}
+            $x->p = strlen($m[0]);
+            $target = $x->variable();
+            $x->match('\s*=');
+            $value = $x->expr();
+            isset($m[1]) && $x->match('\s*\)');
+            $this->done($x);
+            [$code] = $this->assignCode($target, $value);
+            $this->pre[] = ['c', "{% $code %}", 'stmt', false];
+
+            return $this->c($target);
+        }
+        $ast = $x->expr();
+        $x->attributes(); // nocache
+        $this->done($x);
+
+        return $this->c($ast);
+    }
+
+    private function tagIf(string $rest): void
+    {
+        $c = $this->condition($rest);
+        $pre = $this->pre;
+        $this->pre = [];
+        $this->push('if')->x['pre'] = $pre;
+        $this->mark("if $c");
+    }
+
+    private function tagElseif(string $rest): void
+    {
+        $f = $this->need('if');
+        $c = $this->condition($rest);
+        $f->x['pre'] = array_merge($f->x['pre'] ?? [], $this->pre); // there is no other place than in front of the {% if %}
+        $this->pre = [];
+        $this->mark("elseif $c");
+    }
+
+    private function tagElse(SmartyExpr $x): void
+    {
+        $f = $this->top();
+        if (!in_array($f->tag, ['if', 'foreach', 'section', 'for'], true)) {
+            throw new ConvertError('{else} without {if}');
+        }
+        $this->mark('else');
+    }
+
+    private function tagForeachelse(SmartyExpr $x): void
+    {
+        $this->need('foreach');
+        $this->mark('else');
+    }
+
+    private function tagSectionelse(SmartyExpr $x): void
+    {
+        $this->need('section');
+        $this->mark('else');
+    }
+
+    private function tagForelse(SmartyExpr $x): void
+    {
+        $this->need('for');
+        $this->mark('else');
+    }
+
+    private function need(string $tag): Frame
+    {
+        $f = $this->top();
+
+        return $f->tag === $tag ? $f : throw new ConvertError("no open {{$tag}}");
+    }
+
+    // ---- loops
+
+    private function openLoop(string $tag, array $x, callable $open): Frame
+    {
+        $pre = $this->pre;
+        $this->pre = [];
+        $f = $this->push($tag);
+        $f->x = $x + ['kind' => $tag, 'pre' => $pre, 'open' => $open, 'name' => null, 'item' => null, 'key' => null, 'src' => null];
+        $this->mark(''); // filled in by close(), when it is known how the loop is used
+        $this->loops[] = $f;
+        foreach (['item', 'key'] as $k) {
+            unset($this->goneVars[$x[$k] ?? '']);
+        }
+
+        return $f;
+    }
+
+    private function tagForeach(SmartyExpr $x): void
+    {
+        if ($x->eof() || $x->peek('\s*\w+\s*=')) { // {foreach from=$x item=y key=k name=n}
+            $a = $this->named($x->attributes());
+            $from = $a['from'] ?? throw new ConvertError('{foreach} without "from"');
+            $item = $this->varName($a['item'] ?? null, '{foreach item=}');
+            $key = isset($a['key']) ? $this->varName($a['key'], '{foreach key=}') : null;
+        } else { // {foreach $x as $k => $y}
+            $from = $x->expr();
+            if ($x->peek('\s+\w+\s*=')) { // {foreach $x item=y}
+                $a = $this->named($x->attributes());
+                $item = $this->varName($a['item'] ?? null, '{foreach item=}');
+                $key = isset($a['key']) ? $this->varName($a['key'], '{foreach key=}') : null;
+            } else {
+                $m = $x->match('\s*as\s+\$(\w+)(?:\s*=>\s*\$(\w+))?') ?? $x->fail('expected "as $var"');
+                [$key, $item] = isset($m[2]) ? [$m[1], $m[2]] : [null, $m[1]];
+                $a = $this->named($x->attributes());
+            }
+        }
+        $src = $this->c($from);
+        $this->openLoop('foreach', ['item' => $item, 'key' => $key, 'name' => $this->literal($a['name'] ?? null), 'src' => $src], function (Frame $f) use ($src, $item) {
+            return 'for ' . ($f->x['key'] !== null ? $this->wname($f->x['key']) . ', ' : '') . $this->wname($item) . ' in ' . $src;
+        });
+    }
+
+    private function tagFor(SmartyExpr $x): void
+    {
+        $m = $x->match('\s*\$(\w+)\s*=\s*') ?? $x->fail('unsupported {for}');
+        $var = $m[1];
+        $from = $x->expr();
+        if ($x->match('\s+to\s+')) { // {for $i=1 to 10 step 2 max=3}
+            $to = $x->expr();
+            $step = $x->match('\s+step\s+') ? $x->expr() : ['num', '1'];
+            $a = $this->named($x->attributes());
+        } else { // {for $i=0; $i<10; $i++}
+            $x->match('\s*;\s*') ?? $x->fail('unsupported {for}');
+            $cond = $x->expr();
+            $x->match('\s*;\s*') ?? $x->fail('unsupported {for}');
+            if ($m = $x->match('\$' . $var . '\s*(\+\+|--)')) {
+                $step = ['num', $m[1] === '++' ? '1' : '-1'];
+            } elseif ($x->match('\$' . $var . '\s*=\s*')) {
+                $e = $x->expr();
+                $step = $e[0] === 'bin' && $e[2] === ['var', $var] && in_array($e[1], ['+', '-'], true) && $e[3][0] === 'num' ? ['num', ($e[1] === '-' ? '-' : '') . $e[3][1]] : $x->fail('unsupported {for} step');
+            } else {
+                $x->fail('unsupported {for} step');
+            }
+            $a = $this->named($x->attributes());
+            $up = (float)$step[1] > 0;
+            $ops = $up ? ['<=' => 0, '<' => -1, '!=' => -1] : ['>=' => 0, '>' => 1, '!=' => 1];
+            if ($cond[0] !== 'bin' || $cond[2] !== ['var', $var] || !isset($ops[$cond[1]])) {
+                $x->fail('unsupported {for} condition');
+            }
+            $to = $this->plus($cond[3], $ops[$cond[1]]);
+        }
+        $src = $this->rangeCode($from, $to, $step);
+        if (isset($a['max'])) {
+            $src = "($src)|slice(0, " . $this->c($a['max']) . ')';
+        }
+        $this->openLoop('for', ['item' => $var, 'src' => $src], fn () => 'for ' . $this->wname($var) . ' in ' . $src);
+    }
+
+    private function plus(array $ast, int $n): array
+    {
+        if ($n === 0) {
+            return $ast;
+        }
+
+        return $ast[0] === 'num' && ctype_digit($ast[1]) ? ['num', (string)((int)$ast[1] + $n)] : ['bin', $n > 0 ? '+' : '-', $ast, ['num', (string)abs($n)]];
+    }
+
+    private function rangeCode(array $from, array $to, array $step): string
+    {
+        if ($step === ['num', '1']) {
+            [$a, $b] = [$this->p($from, self::ADD), $this->p($to, self::ADD)];
+            if ($from[0] === 'num' && $to[0] === 'num') {
+                return (float)$to[1] >= (float)$from[1] ? "$a..$b" : '[]';
+            }
+
+            return $this->p($to, self::ADD) . " >= $a ? $a..$b : []"; // Twig's 1..0 would count backwards
+        }
+
+        return 'smarty_range(' . $this->c($from) . ', ' . $this->c($to) . ', ' . $this->c($step) . ')';
+    }
+
+    private function tagWhile(string $rest): void
+    {
+        $c = $this->condition($rest);
+        $pre = $this->pre;
+        $this->pre = [];
+        $this->openLoop('while', ['item' => '_', 'src' => 'smarty_forever()'], static fn () => 'for _ in smarty_forever()');
+        $this->pre = $pre;
+        $this->mark('if not (' . $c . ') %}{% break %}{% endif');
+    }
+
+    private function tagSection(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $name = $this->varName($a['name'] ?? null, '{section name=}');
+        $loop = $a['loop'] ?? throw new ConvertError('{section} without "loop"');
+        $var = preg_match('~\$' . $name . '\b|\b(var|item|key|assign)=["\']?' . $name . '\b~', $this->src) ? $name . '_idx' : $name;
+        $src = $this->c($loop);
+        $opts = [];
+        foreach (['start', 'step', 'max', 'show'] as $k) {
+            if (isset($a[$k])) {
+                $opts[] = [$k, $a[$k]];
+            }
+        }
+        $this->openLoop('section', ['item' => $var, 'name' => $name, 'src' => $src, 'array' => false, 'step' => $a['step'] ?? ['num', '1']], function (Frame $f) use ($var, $src, $opts, $loop) {
+            $f->x['src'] = $list = match (true) {
+                $opts !== [] => "smarty_section($src, " . $this->hash($opts) . ')',
+                $f->x['array'] => $this->p($loop, self::PRIMARY) . '|keys',
+                $loop[0] === 'num' && (int)$loop[1] > 0 => '0..' . ((int)$loop[1] - 1),
+                default => "smarty_section($src)",
+            };
+
+            return "for $var in $list";
+        });
+    }
+
+    private function closeLoop(Frame $f): void
+    {
+        array_pop($this->loops);
+        $f->items[0][1] = '{% ' . ($f->x['open'])($f) . ' %}';
+        $x = $f->x;
+        foreach (array_filter([$x['name'], $x['item']]) as $n) {
+            $this->closedLoops[$x['kind'] === 'section' ? 'section' : 'foreach'][$n] = $x['src'];
+        }
+
+        // variables created inside of a Twig loop are gone after it, so define them in front of the loop
+        $first = $this->loops ? $this->loops[0]->pos : $f->pos;
+        $region = substr($this->src, $first, $f->pos - $first) . "\n" . substr($this->src, $this->end);
+        foreach (array_keys($f->assigned) as $name) {
+            foreach ($this->stack as $s) {
+                if (isset($s->defined[$name])) {
+                    continue 2;
+                }
+            }
+            if (in_array($name, [$x['item'], $x['key']], true) || !$this->isUsed($name, $region)) {
+                continue;
+            }
+            $w = $this->wname($name);
+            $this->add(['c', "{% set $w = $w ?? null %}", 'stmt', false]);
+            $this->top()->defined[$name] = true;
+        }
+        foreach (['item', 'key'] as $k) {
+            if ($x[$k] !== null && $x['kind'] !== 'section') {
+                $outer = array_filter($this->loops, static fn (Frame $l) => in_array($x[$k], [$l->x['item'], $l->x['key']], true));
+                $known = array_filter($this->stack, static fn (Frame $s) => isset($s->defined[$x[$k]]));
+                if (!$outer && !$known) {
+                    $this->goneVars[$x[$k]] = $this->line;
+                }
+            }
+        }
+    }
+
+    private function isUsed(string $name, string $region): bool
+    {
+        $re = str_starts_with($name, 'capture_') ? '\bsmarty\.capture\.' . preg_quote(substr($name, 8), '~') . '\b' : '\$' . $name . '\b';
+        if (preg_match('~' . $re . '~', $region)) {
+            return true;
+        }
+
+        return str_contains($region, $this->scan->l . 'include') && $this->project->isReadElsewhere($re, $this->file);
+    }
+
+    private function tagBreak(SmartyExpr $x): void
+    {
+        $this->jump('break', $x);
+    }
+
+    private function tagContinue(SmartyExpr $x): void
+    {
+        $this->jump('continue', $x);
+    }
+
+    private function jump(string $what, SmartyExpr $x): void
+    {
+        $n = $x->match('\s*(\d+)');
+        if ($n && (int)$n[1] > 1) {
+            throw new ConvertError("{{$what} $n[1]} over several levels is not supported");
+        }
+        if (!$this->loops) {
+            throw new ConvertError("{{$what}} outside of a loop");
+        }
+        $this->mark($what);
+    }
+
+    /** $foo@index, $smarty.foreach.foo.index, $smarty.section.foo.index */
+    private function loopProp(string $kind, string $name, string $prop): array
+    {
+        for ($i = count($this->loops) - 1, $depth = 0; $i >= 0; --$i, ++$depth) {
+            $f = $this->loops[$i];
+            $isSection = $f->x['kind'] === 'section';
+            if (($kind === 'section') !== $isSection || !in_array($name, $kind === 'item' ? [$f->x['item']] : [$f->x['name']], true)) {
+                continue;
+            }
+            $loop = str_repeat('loop.parent.', $depth) . 'loop.';
+            if ($isSection) {
+                $step = $f->x['step'];
+                switch ($prop) {
+                    case 'index': return [$f->x['item'], self::PRIMARY];
+                    case 'index_prev': return $this->e(['bin', '-', ['raw', $f->x['item'], self::PRIMARY], $step]);
+                    case 'index_next': return $this->e(['bin', '+', ['raw', $f->x['item'], self::PRIMARY], $step]);
+                    case 'loop': return [$f->x['src'] . '|length', self::PRIMARY];
+                }
+            } elseif ($prop === 'key') {
+                $f->x['key'] ??= $name . '_key';
+
+                return [$this->vname($f->x['key']), self::PRIMARY];
+            }
+
+            return match ($prop) {
+                'index' => [$loop . 'index0', self::PRIMARY],
+                'iteration', 'rownum' => [$loop . 'index', self::PRIMARY],
+                'total' => [$loop . 'length', self::PRIMARY],
+                'first', 'last' => [$loop . $prop, self::PRIMARY],
+                'show' => ['true', self::PRIMARY], // we are inside, so there is something to show
+                default => throw new ConvertError("unknown loop property \"$prop\""),
+            };
+        }
+        $src = $this->closedLoops[$kind === 'section' ? 'section' : 'foreach'][$name] ?? null;
+        if ($src !== null) { // after the loop
+            $src = preg_match('~^[\w.]+(\([^()]*\))?$~', $src) ? $src : "($src)";
+            if (in_array($prop, ['total', 'iteration', 'rownum'], true)) {
+                return ["$src|length", self::PRIMARY];
+            }
+            if ($prop === 'show') {
+                return ["$src|length > 0", self::CMP];
+            }
+            throw new ConvertError("loop property \"$prop\" of \"$name\" is not available after the loop");
+        }
+        $map = ['index' => 'index0', 'iteration' => 'index', 'rownum' => 'index', 'total' => 'length', 'first' => 'first', 'last' => 'last'];
+        if (!isset($map[$prop])) {
+            throw new ConvertError("loop \"$name\" not found");
+        }
+        $this->report('warn', "no loop \"$name\" in this file, assuming the template is included from within the loop: loop.$map[$prop]");
+
+        return ['loop.' . $map[$prop], self::PRIMARY];
+    }
+
+    // ---- assignments
+
+    private function assigned(string $name): void
+    {
+        $this->top()->assigned[$name] = true;
+        $this->top()->defined[$name] = true;
+        unset($this->goneVars[$name]);
+    }
+
+    private function tagAssign(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $var = $a['var'] ?? $a[0] ?? throw new ConvertError('{assign} without "var"');
+        $value = $a['value'] ?? $a[isset($a['var']) ? 0 : 1] ?? throw new ConvertError('{assign} without "value"');
+        $name = $this->literal($var);
+        $this->assign($name !== null && preg_match('~^[A-Za-z_]\w*$~', $name) ? ['var', $name] : ['dynvar', $var], $value, $a);
+    }
+
+    private function assign(array $target, array $value, array $attrs = []): void
+    {
+        [$code, $name] = $this->assignCode($target, $value);
+        $this->stmt($code);
+        $this->export($name, $attrs);
+    }
+
+    private function export(?string $name, array $attrs): void
+    {
+        $scope = strtolower((string)$this->literal($attrs['scope'] ?? null));
+        if ($scope !== '' && $scope !== 'local' && $scope !== '1' && $name !== null) {
+            $this->stmt('do smarty_export({' . $this->key($name) . ': ' . $this->vname($name) . '}' . ($scope === 'parent' ? ', _self' : '') . ')');
+        }
+    }
+
+    /** @return array{string, ?string} the twig statement & the variable name */
+    private function assignCode(array $target, array $value): array
+    {
+        $v = $this->c($value);
+        $path = [];
+        for ($t = $target; $t[0] === 'attr'; $t = $t[1]) {
+            if ($t[3] === '->') {
+                throw new ConvertError('assigning to object properties is not possible in Twig');
+            }
+            array_unshift($path, $t[2]);
+        }
+        if ($t[0] === 'dynvar') {
+            if ($path) {
+                throw new ConvertError('assignment to an element of a dynamic variable');
+            }
+
+            return ['do smarty_assign(' . $this->c($t[1]) . ', ' . $v . ')', null];
+        }
+        if ($t[0] !== 'var' || $t[1] === 'smarty') {
+            throw new ConvertError('unsupported assignment');
+        }
+        $read = $this->vname($t[1]);
+        $name = $this->wname($t[1]);
+        $isDefined = (bool)array_filter($this->stack, static fn (Frame $f) => isset($f->defined[$t[1]]));
+        $this->assigned($t[1]);
+        if (!$path) {
+            return ["set $name = $v", $t[1]];
+        }
+        // |merge renumbers integer keys, so it's only used if there are none
+        $hasIntKeys = isset($this->project->phpAssigned[$t[1]]) || preg_match('~\$' . $t[1] . '(\[\s*[^\]\s\'"]|\.[\d$])[^}|]*=(?![=>])|=>~', $this->src);
+        if (count($path) === 1 && ($path[0] === null || $path[0][0] === 'str') && !$hasIntKeys) {
+            $old = $isDefined ? $read : "($read ?? " . ($path[0] === null ? '[]' : '{}') . ')';
+
+            return ["set $name = $old|merge(" . ($path[0] === null ? "[$v]" : '{' . $this->key($path[0][1]) . ": $v}") . ')', $t[1]];
+        }
+        $keys = implode(', ', array_map(fn ($k) => $k === null ? 'null' : $this->c($k), $path));
+
+        return ["set $name = smarty_array_set($read ?? [], [$keys], $v)", $t[1]];
+    }
+
+    private function tagAppend(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $var = ['var', $this->varName($a['var'] ?? $a[0] ?? null, '{append var=}')];
+        $this->assign(['attr', $var, $a['index'] ?? null, '['], $a['value'] ?? $a[1] ?? throw new ConvertError('{append} without "value"'), $a);
+    }
+
+    private function tagCapture(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $f = $this->push('capture');
+        $f->x = ['names' => [], 'append' => isset($a['append']) ? $this->varName($a['append'], '{capture append=}') : null];
+        $name = $a['name'] ?? $a[0] ?? null;
+        if (isset($a['assign'])) {
+            $f->x['names'][] = $this->varName($a['assign'], '{capture assign=}');
+        }
+        if ($name !== null || !$f->x['names']) {
+            $name = $name === null ? 'default' : ($this->literal($name) ?? throw new ConvertError('dynamic {capture name=}'));
+            if (!$f->x['names'] || preg_match('~smarty\.capture\.' . preg_quote($name, '~') . '\b~', $this->project->allTemplates)) {
+                $f->x['names'][] = 'capture_' . preg_replace('~\W~', '_', $name);
+            }
+        }
+    }
+
+    // ---- includes, inheritance
+
+    private function tagInclude(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $file = $a['file'] ?? $a[0] ?? throw new ConvertError('{include} without "file"');
+        $vars = [];
+        foreach ($a as $k => $v) {
+            if (is_string($k) && !in_array($k, ['file', 'assign', 'scope', 'cache_lifetime', 'compile_id', 'cache_id', 'caching', 'nocache', 'inline'], true)) {
+                $vars[] = [$k, $v];
+            }
+        }
+        if (($a['inline'] ?? null) !== null || isset($a['cache_lifetime']) || isset($a['caching'])) {
+            $this->report('info', 'dropped the caching attributes of {include}');
+        }
+        $name = $this->literal($file);
+        if ($name !== null && !isset($a['assign']) && (!$this->isChild || array_filter($this->stack, static fn (Frame $f) => $f->tag === 'block'))
+            && ($inline = $this->project->includeWithOverriddenBlocks($this->file, $name)) !== null) {
+            $this->inlineInclude($inline, $vars);
+
+            return;
+        }
+        $this->includeCode($this->templateName($file), $vars, isset($a['assign']) ? $this->varName($a['assign'], '{include assign=}') : null);
+        if ($this->project->exportsVariables($this->literal($file))) {
+            $this->stmt('do smarty_import(_self)');
+            foreach ($this->project->exportedNames as $name) {
+                $this->top()->assigned[$name] = true;
+            }
+        }
+    }
+
+    private function includeCode(string $template, array $vars, ?string $assign, bool $isFunction = false): void
+    {
+        if ($isFunction && $assign === null) { // the function keeps a newline after the tag, exactly like Smarty
+            $this->add(['c', "{{ include($template" . ($vars ? ', ' . $this->hash($vars) : '') . ') }}', 'out', false]);
+
+            return;
+        }
+        $code = "include $template" . ($vars ? ' with ' . $this->hash($vars) : '');
+        if ($assign !== null) {
+            $this->stmt('set ' . $this->wname($assign) . " %}{% $code %}{% endset");
+            $this->assigned($assign);
+        } else {
+            $this->add(['c', "{% $code %}", 'out', false]);
+        }
+    }
+
+    private function templateName(array $ast): string
+    {
+        if ($ast[0] === 'bare') {
+            $ast = ['str', $ast[1]];
+        }
+        if ($ast[0] === 'str') {
+            return $this->str($this->mapTemplate($ast[1], true));
+        }
+        if ($ast[0] === 'dq') {
+            if (is_string($ast[1][0] ?? null)) {
+                if (preg_match('~^(string|eval):~', $ast[1][0], $m)) {
+                    $this->report('warn', "{$m[1]}: templates are compiled at runtime - the content has to be Twig code now");
+                    $ast[1][0] = substr($ast[1][0], strlen($m[0]));
+
+                    return 'template_from_string(' . $this->c(['dq', $ast[1]]) . ')';
+                }
+                $ast[1][0] = preg_replace('~^file:~', '', $ast[1][0]);
+            }
+            $last = array_key_last($ast[1]);
+            if (is_string($ast[1][$last])) {
+                $ast[1][$last] = $this->project->mapExtension($ast[1][$last]);
+            }
+        }
+        [$code, $prec] = $this->e($ast);
+
+        return $prec < self::PRIMARY && $prec !== self::CONCAT ? "($code)" : $code;
+    }
+
+    private function mapTemplate(string $name, bool $force = false): string
+    {
+        if ($force) {
+            $name = preg_replace('~^file:~', '', $name);
+            if (preg_match('~^\[(\w+)\](.*)$~', $name, $m)) {
+                $name = '@' . (ctype_digit($m[1]) ? 'dir' : '') . $m[1] . '/' . $m[2];
+            } elseif (preg_match('~^\.\.?/~', $name)) {
+                $name = $this->project->resolveRelative($this->file, $name);
+            } elseif (preg_match('~^(\w{2,}):~', $name, $m)) {
+                $this->report('warn', "template resource \"$m[1]:\" needs a custom Twig loader");
+            }
+
+            return $this->project->mapExtension($name);
+        }
+
+        return $this->project->isTemplate($name) ? $this->project->mapExtension($name) : $name;
+    }
+
+    private function tagExtends(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $this->isChild = true;
+        $this->mark('extends ' . $this->templateName($a['file'] ?? $a[0] ?? throw new ConvertError('{extends} without "file"')));
+    }
+
+    private function tagBlock(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $name = $this->literal($a['name'] ?? $a[0] ?? null) ?? throw new ConvertError('dynamic block names are not possible in Twig');
+        $flags = array_map(fn ($v) => $this->literal($v), array_filter($a, 'is_int', ARRAY_FILTER_USE_KEY));
+        $f = $this->push('block');
+        $f->x = ['name' => $this->project->blockName($name), 'child' => false, 'pre' => []];
+        $f->x['mode'] = in_array('append', $flags, true) || isset($a['append']) ? 'append' : (in_array('prepend', $flags, true) || isset($a['prepend']) ? 'prepend' : '');
+        $f->x['hide'] = in_array('hide', $flags, true) || isset($a['hide']);
+        $this->mark('block ' . $f->x['name'], true); // Smarty keeps the newline after {block}
+        if ($f->x['mode'] === 'append') {
+            $this->add(['c', '{{ parent() }}', 'out', false]);
+        }
+        if ($f->x['mode'] !== '' && $this->isChild && $this->project->isOverridden($this->file, $name)) {
+            $this->report('warn', "{block name=$name {$f->x['mode']}} is overridden by another child: Twig replaces the parent's content as well, Smarty keeps it");
+        }
+    }
+
+    /** Twig has no $smarty.block.child, but the block can simply start where the child is supposed to go. */
+    private function blockChild(): void
+    {
+        for ($i = count($this->stack) - 1; $i > 0 && $this->stack[$i]->tag !== 'block'; --$i);
+        $f = $this->stack[$i];
+        if ($f->tag !== 'block') {
+            throw new ConvertError('$smarty.block.child outside of a {block}');
+        }
+        if ($this->isChild && !array_filter(array_slice($this->stack, 0, $i), static fn (Frame $s) => $s->tag === 'block')) {
+            throw new ConvertError('$smarty.block.child in a block which itself overrides another one');
+        }
+        $f->x['child'] = true;
+        $this->mark('block ' . $f->x['name'] . ' %}{% endblock');
+    }
+
+    // ---- {function}
+
+    private function tagFunction(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $name = $this->literal($a['name'] ?? $a[0] ?? null) ?? throw new ConvertError('dynamic {function} name');
+        $f = $this->push('function');
+        $f->x = ['name' => $name, 'loops' => $this->loops];
+        $this->loops = [];
+    }
+
+    private function tagCall(SmartyExpr $x): void
+    {
+        $attrs = $x->attributes();
+        $a = $this->named($attrs);
+        $ast = $a['name'] ?? $a[0] ?? throw new ConvertError('{call} without "name"');
+        $attrs = array_values(array_filter($attrs, static fn ($p) => $p[0] !== 'name' && $p[0] !== null));
+        $name = $this->literal($ast);
+        if ($name === null) {
+            $this->report('warn', 'dynamic {call}: default values of the {function} are not passed');
+            $this->includeCode($this->c(['dq', ['_functions/', $ast, $this->project->ext]]), $attrs, null, true);
+        } else {
+            isset($this->project->functions[$name]) || throw new ConvertError("unknown template function \"$name\"");
+            $this->callTemplateFunction($name, $attrs);
+        }
+    }
+
+    private function callTemplateFunction(string $name, array $attrs): void
+    {
+        $fn = $this->project->functionFor($name, $this->file);
+        $vars = $fn['defaults']; // they win against variables of the same name in the caller's scope
+        $assign = null;
+        foreach ($attrs as [$k, $v]) {
+            if ($k === 'assign') {
+                $assign = $this->varName($v, 'assign=');
+            } elseif ($k !== null) {
+                $vars[$k] = $v;
+            }
+        }
+        $this->includeCode($this->str($fn['partial']), array_map(null, array_map('strval', array_keys($vars)), array_values($vars)), $assign, true);
+    }
+
+    // ---- everything else
+
+    private function tagStrip(SmartyExpr $x): void
+    {
+        $this->push('strip');
+        $this->mark('strip');
+        ++$this->strip;
+    }
+
+    private function tagNocache(SmartyExpr $x): void
+    {
+        $this->push('nocache');
+    }
+
+    private function tagLdelim(SmartyExpr $x): void
+    {
+        $this->add(['t', $this->scan->l, false, $this->strip > 0]);
+    }
+
+    private function tagRdelim(SmartyExpr $x): void
+    {
+        $this->add(['t', $this->scan->r, false, $this->strip > 0]);
+    }
+
+    private function tagConfigLoad(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $file = $a['file'] ?? $a[0] ?? throw new ConvertError('{config_load} without "file"');
+        $this->mark('do smarty_config_load(' . $this->c($file) . (isset($a['section']) ? ', ' . $this->c($a['section']) : '') . ')', true);
+    }
+
+    private function tagDebug(SmartyExpr $x): void
+    {
+        $this->add(['c', '{{ dump() }}', 'out', false]);
+        $this->report('warn', '{debug} became {{ dump() }}, which needs Twig\'s DebugExtension');
+    }
+
+    private function tagEval(SmartyExpr $x): void
+    {
+        $a = $this->named($x->attributes());
+        $code = 'include(template_from_string(' . $this->c($a['var'] ?? $a[0] ?? throw new ConvertError('{eval} without "var"')) . '))';
+        $this->report('warn', '{eval}: the evaluated content has to be Twig code now');
+        isset($a['assign']) ? $this->assign(['var', $this->varName($a['assign'], 'assign=')], ['raw', $code, self::PRIMARY]) : $this->out(['raw', $code, self::PRIMARY]);
+    }
+
+    private function tagInsert(SmartyExpr $x): void
+    {
+        $attrs = $x->attributes();
+        $name = $this->named($attrs)['name'] ?? throw new ConvertError('{insert} without "name"');
+        $this->out(['raw', 'smarty_insert(' . $this->c($name) . ', ' . $this->hash(array_filter($attrs, static fn ($a) => $a[0] !== 'name')) . ')', self::PRIMARY]);
+    }
+
+    private function tagIncludePhp(SmartyExpr $x): void
+    {
+        throw new ConvertError('{include_php} has to be moved into PHP code');
+    }
+
+    private function tagSetfilter(SmartyExpr $x): void
+    {
+        throw new ConvertError('{setfilter} has no Twig equivalent');
+    }
+
+    private function tagTextformat(SmartyExpr $x): void
+    {
+        $this->openBlockPlugin('textformat', 'textformat', $x->attributes());
+    }
+
+    private function tagMath(SmartyExpr $x): void
+    {
+        $attrs = $x->attributes();
+        $a = $this->named($attrs);
+        $eq = $this->literal($a['equation'] ?? null);
+        if ($eq === null) {
+            $this->out($this->pluginCall('math', $attrs));
+
+            return;
+        }
+        // {math equation="x + y" x=1 y=$b}  =>  {{ 1 + b }}
+        $ast = $this->parse(preg_replace_callback('~(?<![\w.$])[A-Za-z_]\w*(?!\w*\s*\()~', static fn ($m) => isset($a[$m[0]]) ? '$' . $m[0] : $m[0], $eq));
+        $e = $ast->expr();
+        $this->done($ast);
+        $e = $this->substitute($e, array_diff_key($a, ['equation' => 1, 'format' => 1, 'assign' => 1]));
+        if (isset($a['format'])) {
+            $e = ['mod', 'string_format', $e, [$a['format']]];
+        }
+        if (!isset($a['assign'])) {
+            $this->out($e);
+
+            return;
+        }
+        $this->assign(['var', $this->varName($a['assign'], 'assign=')], $e);
+        $items = &$this->top()->items;
+        $items[array_key_last($items)][3] = true; // it's a plugin, so Smarty keeps the newline
+    }
+
+    private function substitute(array $ast, array $vars): array
+    {
+        if (($ast[0] ?? null) === 'var' && isset($vars[$ast[1]])) {
+            return $vars[$ast[1]];
+        }
+
+        return array_map(fn ($n) => is_array($n) ? $this->substitute($n, $vars) : $n, $ast);
+    }
+
+    private function tagCycle(SmartyExpr $x): void
+    {
+        $attrs = $x->attributes();
+        $a = $this->named($attrs);
+        $values = $a['values'] ?? null;
+        $top = $this->top();
+        // {{ cycle([..], loop.index0) }} is only the same if there is exactly one unconditional {cycle} directly in the outermost loop
+        $simple = array_diff_key($a, ['values' => 1, 'name' => 1, 'delimiter' => 1]) === [] && count($this->loops) === 1 && $top === $this->loops[0] && $top->tag !== 'while'
+            && ($this->literal($values) !== null || ($values[0] ?? '') === 'arr') && preg_match_all('~' . preg_quote($this->scan->l, '~') . 'cycle\b~', $this->src) === 1 && !str_contains($this->src, 'continue');
+        if ($simple) {
+            $list = $values[0] === 'arr' ? $values : ['arr', array_map(static fn ($v) => [null, ['str', $v]], explode($this->literal($a['delimiter'] ?? null) ?? ',', $this->literal($values)))];
+            $this->out(['raw', 'cycle(' . $this->c($list) . ', loop.index0)', self::PRIMARY]);
+        } else {
+            $this->out($this->pluginCall('cycle', $attrs));
+        }
+    }
+
+    // ---- plugins
+
+    private function pluginCall(string $name, array $attrs): array
+    {
+        $custom = isset($this->project->plugins['function'][$name]);
+        $builtin = !$custom && ($name === 'cycle' || in_array($name, self::RUNTIME_FUNCTIONS, true));
+        if (!$custom && !$builtin) {
+            $this->project->unknownPlugin('function', $name, $this->file, $this->line);
+        }
+        foreach ($attrs as [$k, $v]) {
+            if ($k === 'assign' && ($var = $this->literal($v)) !== null) {
+                $this->assigned($var); // done by the runtime
+            }
+        }
+        $hash = $this->hash($attrs);
+        if ($name === 'cycle' && $builtin) {
+            return ['raw', "smarty_cycle($hash)", self::PRIMARY];
+        }
+        if ($custom && (in_array($name, self::TWIG_FUNCTIONS, true) || in_array($name, self::RUNTIME_FUNCTIONS, true) || str_starts_with($name, 'smarty_'))) {
+            return ['raw', 'smarty_function(' . $this->str($name) . ($attrs ? ", $hash" : '') . ')', self::PRIMARY];
+        }
+
+        return ['raw', $name . '(' . ($attrs ? $hash : '') . ')', self::PRIMARY];
+    }
+
+    private function openBlockPlugin(string $tag, string $name, array $attrs): void
+    {
+        if ($name !== 'textformat' && !isset($this->project->plugins['block'][$name]) && !str_contains($name, '->')) {
+            $this->project->unknownPlugin('block', $name, $this->file, $this->line);
+        }
+        $hash = $attrs ? ' with ' . $this->hash($attrs) : '';
+        $pre = $this->pre;
+        $this->pre = [];
+        $this->push($tag)->x = ['close' => 'endsmarty_block', 'pre' => $pre];
+        $this->mark('smarty_block ' . $this->str($name) . $hash);
+    }
+
+    // ---- closing tags
+
+    private function close(string $tag): void
+    {
+        $f = $this->top();
+        if ($f->tag !== $tag || count($this->stack) === 1) {
+            throw new ConvertError("{/$tag} doesn't match " . (count($this->stack) === 1 ? 'any open tag' : "the open {{$f->tag}} of line $f->line"));
+        }
+        $x = &$f->x;
+        switch ($tag) {
+            case 'if':
+                $this->mark('endif');
+                break;
+            case 'foreach': case 'section': case 'for': case 'while':
+                $this->mark('endfor', $tag === 'while'); // yes, Smarty keeps the newline after {/while}
+                break;
+            case 'strip':
+                $this->mark('endstrip', true);
+                --$this->strip;
+                break;
+            case 'capture':
+                break;
+            case 'nocache':
+                break;
+            case 'block':
+                if ($x['mode'] === 'prepend') {
+                    $this->add(['c', '{{ parent() }}', 'out', false]);
+                }
+                $this->mark('endblock', !$this->isChild); // Smarty keeps the newline after {/block}
+                if ($x['child'] ?? false) {
+                    $f->items[0][1] = ($x['hide'] ?? false) ? "{% if block('$x[name]') is not empty %}" : ''; // see blockChild()
+                    $f->items[array_key_last($f->items)][1] = ($x['hide'] ?? false) ? '{% endif %}' : '';
+                } elseif ($x['hide'] ?? false) { // only shown if there is a child block, which replaces the content
+                    $f->items = [$f->items[0], end($f->items)];
+                    $this->report('info', "{block name=$x[name] hide}: removed the content, Smarty never shows it");
+                }
+                break;
+            case 'function':
+                break;
+            default:
+                if (($x['close'] ?? '') !== '') {
+                    $this->mark($x['close']);
+                }
+        }
+        array_pop($this->stack);
+
+        if ($tag === 'function') {
+            $this->loops = $x['loops'];
+            $partial = isset($this->project->functions[$x['name']]) ? $this->project->functionFor($x['name'], $this->file)['partial'] : '_functions/' . $x['name'] . $this->project->ext;
+            $this->project->addPartial($this->file, $partial, $this->render($f->items));
+
+            return;
+        }
+        if (in_array($tag, ['foreach', 'section', 'for', 'while'], true)) {
+            $this->closeLoop($f);
+        }
+        foreach ($f->assigned as $name => $_) {
+            $this->top()->assigned[$name] = true;
+            if (in_array($tag, ['strip', 'nocache', 'capture'], true)) {
+                $this->top()->defined[$name] = true;
+            } elseif ($tag === 'block' && !$this->isChild && $this->isUsed($name, substr($this->src, $this->end))) {
+                $this->report('warn', "\$$name is assigned inside of {block name=$x[name]}, Twig doesn't pass it on to the code after the block");
+            }
+        }
+        foreach ($x['pre'] ?? [] as $p) {
+            $this->add($p);
+        }
+        if ($tag === 'capture') {
+            $names = $x['names'];
+            $first = array_shift($names) ?? 'capture_tmp';
+            array_unshift($f->items, ['c', '{% set ' . $this->wname($first) . ' %}', 'tag', false]);
+            $f->items[] = ['c', '{% endset %}', 'tag', false];
+            $this->add(['g', $f]);
+            $this->assigned($first);
+            foreach ($names as $n) {
+                $this->stmt("set $n = $first");
+                $this->assigned($n);
+            }
+            if ($x['append'] !== null) {
+                $this->assign(['attr', ['var', $x['append']], null, '['], ['var', $first]);
+            }
+
+            return;
+        }
+        $this->add(['g', $f]);
+    }
+
+    /** Converts a piece of template code which is used as a string: "a{if $b}c{/if}" */
+    private function captureString(string $source): string
+    {
+        $name = '_str' . ++$this->counter;
+        $pre = $this->pre;
+        $this->pre = [];
+        $strip = $this->strip;
+        $this->strip = 0;
+        $f = $this->push('sub');
+        $this->run($this->scan->tokenize($source));
+        while ($this->top() !== $f && count($this->stack) > 1) {
+            throw new ConvertError('unclosed tag inside of a string');
+        }
+        array_pop($this->stack);
+        $this->strip = $strip;
+        array_unshift($f->items, ['c', "{% set $name %}", 'tag', false]);
+        $f->items[] = ['c', '{% endset %}', 'tag', false];
+        $this->pre = $pre;
+        $this->pre[] = ['g', $f];
+
+        return $name;
+    }
+
+    // ================================================================================================== expressions
+
+    private function c(array $ast): string
+    {
+        return $this->e($ast)[0];
+    }
+
+    /** with parentheses if it binds weaker than $min */
+    private function p(array $ast, int $min): string
+    {
+        [$code, $prec] = $this->e($ast);
+
+        return $prec < $min ? "($code)" : $code;
+    }
+
+    /**
+     * @param bool $out the value gets printed, so false, null & '' are all the same
+     * @return array{string, int} code & precedence
+     */
+    private function e(array $a, bool $out = false): array
+    {
+        switch ($a[0]) {
+            case 'raw':
+                return [$a[1], $a[2]];
+            case 'num':
+                return [$a[1], $a[1][0] === '-' ? 90 : self::PRIMARY];
+            case 'const':
+                return [$a[1], self::PRIMARY];
+            case 'str':
+                return [$this->str($this->mapTemplate($a[1])), self::PRIMARY];
+            case 'bare':
+                if ($this->project->isConstant($a[1])) {
+                    return ['constant(' . $this->str($a[1]) . ')', self::PRIMARY];
+                }
+                if (preg_match('~^[A-Z][A-Z0-9]*_[A-Z0-9_]+$~', $a[1])) {
+                    $this->report('warn', "$a[1] looks like a constant, but it isn't defined in this project - converted to a string");
+                }
+
+                return [$this->str($this->mapTemplate($a[1])), self::PRIMARY];
+            case 'dq':
+                return $this->concat($a[1]);
+            case 'sub':
+                return [$this->captureString($a[1]), self::PRIMARY];
+            case 'tag':
+                return $this->tagValue($a[1]);
+            case 'var':
+                return $this->variable($a[1]);
+            case 'dynvar':
+                return ['_context[' . $this->c($a[1]) . ']', self::PRIMARY];
+            case 'attr':
+                return $this->attribute($a);
+            case 'secidx':
+                return $this->sectionIndex($a);
+            case 'loopprop':
+                return $this->loopProp('item', $a[1], $a[2]);
+            case 'config':
+                return $a[1][0] === 'str' ? ['smarty.config' . $this->member($a[1]), self::PRIMARY] : ['smarty.config[' . $this->c($a[1]) . ']', self::PRIMARY];
+            case 'call':
+                return [$this->p($a[1], self::PRIMARY) . ($a[2][0] === 'str' ? '.' . $a[2][1] : '.(' . $this->c($a[2]) . ')') . '(' . $this->argList($a[3]) . ')', self::PRIMARY];
+            case 'func':
+                return $this->func($a[1], $a[2], $out);
+            case 'mod':
+                return $this->modifier($a[1], $a[2], $a[3], $out);
+            case 'static':
+                return $this->staticCall($a);
+            case 'not':
+                return $this->not($a[1]);
+            case 'neg':
+                return ['-' . $this->p($a[1], self::PRIMARY), 90];
+            case 'cast':
+                return match ($a[1]) {
+                    'array' => ['smarty_to_array(' . $this->c($a[2]) . ')', self::PRIMARY],
+                    'int', 'integer' => [$this->p($a[2], self::PRIMARY) . '|intval', self::PRIMARY],
+                    'float', 'double', 'real' => [$this->p($a[2], self::PRIMARY) . '|floatval', self::PRIMARY],
+                    'bool', 'boolean' => [$this->p($a[2], self::PRIMARY) . '|boolval', self::PRIMARY],
+                    'string', 'binary' => [$this->p($a[2], self::PRIMARY) . '|strval', self::PRIMARY],
+                    default => throw new ConvertError("($a[1]) casts are not supported"),
+                };
+            case 'tern':
+                return [$this->p($a[1], self::OR) . ' ? ' . $this->p($a[2], self::OR) . ' : ' . $this->p($a[3], self::OR), self::LOW];
+            case 'elvis':
+                return [$this->p($a[1], self::OR) . ' ?: ' . $this->p($a[2], self::OR), self::LOW];
+            case 'arr':
+                return $this->arr($a[1]);
+            case 'bin':
+                return $this->binary($a[1], $a[2], $a[3]);
+            case 'is':
+                return $this->isTest($a);
+            case 'inc': // used as a value: do it before & correct the result
+                [, $var, $op, $prefix] = $a;
+                $name = $this->vname($var);
+                $this->pre[] = ['c', '{% set ' . $this->wname($var) . " = $name $op 1 %}", 'stmt', false];
+                $this->assigned($var);
+
+                return $prefix ? [$name, self::PRIMARY] : [$name . ' ' . ($op === '+' ? '-' : '+') . ' 1', self::ADD];
+        }
+        throw new ConvertError("unsupported expression ($a[0])");
+    }
+
+    public function str(string $s): string
+    {
+        if (preg_match('~[\x00-\x1f]~', $s) && !preg_match('~[\x00-\x08\x0b\x0c\x0e-\x1f]~', $s)) {
+            return '"' . strtr($s, ['\\' => '\\\\', '"' => '\\"', '#{' => '\\#{', "\n" => '\\n', "\r" => '\\r', "\t" => '\\t']) . '"';
+        }
+
+        return "'" . strtr($s, ['\\' => '\\\\', "'" => "\\'"]) . "'";
+    }
+
+    private function concat(array $parts): array
+    {
+        if (count($parts) === 1) {
+            return is_string($parts[0]) ? [$this->str($parts[0]), self::PRIMARY] : $this->e($parts[0]);
+        }
+        $last = array_key_last($parts);
+        if (is_string($parts[$last]) && preg_match('~^[^\s"\'<>]*$~', $parts[$last]) && str_ends_with($parts[$last], $this->project->tplExt)) { // "foo/$bar.tpl"
+            $parts[$last] = $this->project->mapExtension($parts[$last]);
+        }
+        $codes = array_map(fn ($p) => is_string($p) ? $p : $this->e($p), $parts);
+        $complex = array_filter($codes, static fn ($c) => is_array($c) && preg_match('~["{}]~', $c[0]));
+        if (count($parts) > 2 && !$complex) {
+            $s = '';
+            foreach ($codes as $c) {
+                $s .= is_array($c) ? '#{' . $c[0] . '}' : substr($this->str("\n" . $c), 3, -1);
+            }
+
+            return ['"' . $s . '"', self::PRIMARY];
+        }
+
+        return [implode(' ~ ', array_map(fn ($c) => is_string($c) ? $this->str($c) : ($c[1] < self::PRIMARY ? "($c[0])" : $c[0]), $codes)), self::CONCAT];
+    }
+
+    /** {foo bar=1} used as a value */
+    private function tagValue(string $source): array
+    {
+        $body = trim(substr($source, strlen($this->scan->l), -strlen($this->scan->r)));
+        if (preg_match('~^([A-Za-z_]\w*)(.*)$~s', $body, $m) && !isset($this->project->functions[$m[1]]) && !method_exists($this, 'tag' . str_replace('_', '', ucwords($m[1], '_'))) && !$this->isBlockPlugin($m[1])) {
+            if (trim($m[2]) === '' && $this->project->isConstant($m[1])) {
+                return $this->e(['bare', $m[1]]);
+            }
+            $x = $this->parse($m[2]);
+            $mods = $x->modifiers(['raw', '', self::PRIMARY]);
+
+            return $this->e($this->replaceRaw($mods, $this->pluginCall($m[1], $x->attributes())));
+        }
+
+        return [$this->captureString($source), self::PRIMARY];
+    }
+
+    // ---- variables
+
+    private function vname(string $name): string
+    {
+        if (isset($this->renamed[$name])) {
+            return $this->renamed[$name];
+        }
+        if ($name === 'loop') {
+            return str_repeat('loop.parent.', count($this->loops)) . 'loop';
+        }
+
+        return in_array($name, self::RESERVED, true) ? "_context['$name']" : $name;
+    }
+
+    /** name for writing */
+    private function wname(string $name): string
+    {
+        if (in_array($name, self::RESERVED, true) || $name === 'loop') {
+            $this->renamed[$name] = $name . '_';
+        }
+
+        return $this->renamed[$name] ?? $name;
+    }
+
+    private function variable(string $name): array
+    {
+        if (isset($this->goneVars[$name])) {
+            $this->report('warn', "\$$name is used after its loop (closed in line {$this->goneVars[$name]}): Smarty keeps the last value, in Twig it's gone");
+            unset($this->goneVars[$name]);
+        }
+
+        return [$this->vname($name), self::PRIMARY];
+    }
+
+    private function member(array $key): string
+    {
+        return $key[0] === 'str' && preg_match('~^[A-Za-z_]\w*$~', $key[1]) && !in_array($key[1], self::RESERVED, true) ? '.' . $key[1] : '[' . $this->c($key) . ']';
+    }
+
+    private function attribute(array $a): array
+    {
+        $path = [];
+        for ($t = $a; $t[0] === 'attr' && $t[3] !== '->'; $t = $t[1]) {
+            array_unshift($path, $t[2]);
+        }
+        if ($t === ['var', 'smarty']) {
+            return $this->smartyVar($path);
+        }
+        [, $base, $key, $kind] = $a;
+        if ($key === null) {
+            throw new ConvertError('[] is only allowed in assignments');
+        }
+        $b = $this->p($base, self::PRIMARY);
+        if ($kind === '->') {
+            return [$b . ($key[0] === 'str' ? '.' . $key[1] : '.(' . $this->c($key) . ')'), self::PRIMARY];
+        }
+        if ($key[0] === 'secidx' && $key[2] === null) {
+            foreach ($this->loops as $f) {
+                if ($f->x['kind'] === 'section' && $f->x['name'] === $key[1] && $f->x['src'] === $b) {
+                    $f->x['array'] = true;
+                }
+            }
+        }
+
+        return [$b . $this->member($key), self::PRIMARY];
+    }
+
+    private function sectionIndex(array $a): array
+    {
+        [, $name, $prop] = $a;
+        foreach ($this->loops as $f) {
+            if ($f->x['kind'] === 'section' && $f->x['name'] === $name) {
+                return $this->loopProp('section', $name, $prop ?? 'index');
+            }
+        }
+        if ($prop !== null) {
+            return $this->loopProp('section', $name, $prop);
+        }
+        if ($this->project->isConstant($name)) {
+            return ["constant('$name')", self::PRIMARY];
+        }
+        $this->report('warn', "[$name]: there is no {section name=$name} in this file, assuming the template is included from within the section");
+
+        return [$this->vname($name), self::PRIMARY];
+    }
+
+    /** $smarty.foo.bar */
+    private function smartyVar(array $path): array
+    {
+        $keys = array_map(static fn ($k) => $k !== null && in_array($k[0], ['str', 'num'], true) ? $k[1] : null, $path);
+        $rest = fn (int $n) => implode('', array_map(fn ($k) => $this->member($k), array_slice($path, $n)));
+        switch (strtolower((string)($keys[0] ?? ''))) {
+            case 'now':
+                return ["'now'|date('U')", self::PRIMARY];
+            case 'const':
+                return ['constant(' . $this->c($path[1]) . ')' . $rest(2), self::PRIMARY];
+            case 'capture':
+                if (!isset($path[1])) {
+                    throw new ConvertError('$smarty.capture as a whole is not available');
+                }
+
+                return $keys[1] === null ? ["_context['capture_' ~ " . $this->p($path[1], self::PRIMARY) . ']' . $rest(2), self::PRIMARY] : ['capture_' . preg_replace('~\W~', '_', $keys[1]) . $rest(2), self::PRIMARY];
+            case 'foreach': case 'section':
+                if (($keys[1] ?? null) === null || ($keys[2] ?? null) === null) {
+                    throw new ConvertError('dynamic loop properties are not supported');
+                }
+
+                return $this->loopProp($keys[0], $keys[1], $keys[2]);
+            case 'block':
+                return ($keys[1] ?? '') === 'parent' ? ['parent()', self::PRIMARY] : throw new ConvertError('$smarty.block.child inside of an expression');
+            case 'template':
+                return ['_self', self::PRIMARY];
+            case 'ldelim':
+                return [$this->str($this->scan->l), self::PRIMARY];
+            case 'rdelim':
+                return [$this->str($this->scan->r), self::PRIMARY];
+            case 'get': case 'post': case 'request': case 'cookies': case 'server': case 'env': case 'session': case 'files': case 'config': case 'version':
+                return ['smarty' . $rest(0), self::PRIMARY];
+        }
+        throw new ConvertError('$smarty.' . ($keys[0] ?? '') . ' has no Twig equivalent');
+    }
+
+    // ---- operators
+
+    private function not(array $x): array
+    {
+        if ($x[0] === 'is') {
+            $x[2] = !$x[2];
+
+            return $this->e($x);
+        }
+        if ($x[0] === 'func' && in_array(strtolower($x[1]), ['isset', 'is_null', 'empty', 'in_array'], true)) {
+            $name = strtolower($x[1]);
+            if ($name === 'in_array' && count($x[2]) >= 2) {
+                return [$this->p($x[2][0], self::ADD) . ' not in ' . $this->p($x[2][1], self::ADD), self::CMP];
+            }
+            if ($name === 'empty') {
+                return [$this->isSafe($x[2][0]) ? $this->c($x[2][0]) : $this->c($x[2][0]) . ' ?? null', $this->isSafe($x[2][0]) ? self::PRIMARY : self::LOW];
+            }
+            if (count($x[2]) === 1) {
+                return [$this->orNull($x[2][0]) . ' is ' . ($name === 'isset' ? 'null' : 'not null'), self::CMP];
+            }
+        }
+
+        return ['not ' . $this->p($x, self::PRIMARY), self::NOT];
+    }
+
+    /** can't be undefined, so no "?? null" necessary */
+    private function isSafe(array $ast): bool
+    {
+        return !in_array($ast[0], ['var', 'attr', 'dynvar'], true);
+    }
+
+    private function orNull(array $ast): string
+    {
+        return $this->isSafe($ast) ? $this->p($ast, self::PRIMARY) : '(' . $this->c($ast) . ' ?? null)';
+    }
+
+    private function binary(string $op, array $l, array $r): array
+    {
+        if (in_array($op, ['==', '!=', '<>', '===', '!=='], true)) { // {if "$foo" == "bar"}: the cast to string is important if $foo is true
+            $cast = fn (array $x, array $other) => $x[0] === 'dq' && count($x[1]) === 1 && is_array($x[1][0]) && $other !== ['str', ''] ? ['raw', $this->p($x[1][0], self::CONCAT) . " ~ ''", self::CONCAT] : $x;
+            [$l, $r] = [$cast($l, $r), $cast($r, $l)];
+        }
+        switch ($op) {
+            case '&&':
+                return [$this->p($l, self::AND) . ' and ' . $this->p($r, self::AND), self::AND];
+            case '||':
+                return [$this->p($l, self::OR) . ' or ' . $this->p($r, self::OR), self::OR];
+            case 'xor':
+                return [$this->p($l, self::PRIMARY) . ' xor ' . $this->p($r, self::PRIMARY), self::LOW];
+            case '??':
+                return [$this->p($l, self::PRIMARY) . ' ?? ' . $this->p($r, self::PRIMARY), self::LOW];
+            case '===': case '!==':
+                return [$this->p($l, self::PRIMARY) . ' is ' . ($op === '!==' ? 'not ' : '') . 'same as(' . $this->c($r) . ')', self::CMP];
+            case '==': case '!=': case '<>': case '<': case '>': case '<=': case '>=': case '<=>': case 'matches':
+                return [$this->p($l, self::CMP + 1) . ' ' . ($op === '<>' ? '!=' : $op) . ' ' . $this->p($r, self::CMP + 1), self::CMP];
+            case '+': case '-':
+                return [$this->p($l, self::ADD) . " $op " . $this->p($r, self::ADD + 1), self::ADD];
+            case '*': case '/': case '%':
+                return [$this->p($l, self::MUL) . " $op " . $this->p($r, self::MUL + 1), self::MUL];
+            case '**':
+                return [$this->p($l, self::PRIMARY) . ' ** ' . $this->p($r, self::PRIMARY), 90];
+            case '&': case '^':
+                return [$this->p($l, self::PRIMARY) . ($op === '&' ? ' b-and ' : ' b-xor ') . $this->p($r, self::PRIMARY), self::LOW];
+            case '<<':
+                return [$this->p($l, self::PRIMARY) . ' * 2 ** ' . $this->p($r, self::PRIMARY), self::MUL];
+            case '>>':
+                return [$this->p($l, self::PRIMARY) . ' // 2 ** ' . $this->p($r, self::PRIMARY), self::MUL];
+        }
+        throw new ConvertError("unsupported operator $op");
+    }
+
+    private function isTest(array $a): array
+    {
+        [, $test, $neg, $l, $r] = $a;
+        $is = $neg ? ' is not ' : ' is ';
+
+        return match ($test) {
+            'odd', 'even' => [$this->p($l, self::PRIMARY) . $is . $test, self::CMP],
+            'odd by', 'even by' => ['(' . $this->p($l, self::PRIMARY) . ' // ' . $this->p($r, self::PRIMARY) . ')' . $is . substr($test, 0, -3), self::CMP],
+            'div by' => [$this->p($l, self::PRIMARY) . $is . 'divisible by(' . $this->c($r) . ')', self::CMP],
+            'in' => [$this->p($l, self::ADD) . ($neg ? ' not in ' : ' in ') . $this->p($r, self::ADD), self::CMP],
+            'instanceof' => ['smarty_instanceof(' . $this->c($l) . ', ' . $this->c($r) . ')', self::PRIMARY],
+        };
+    }
+
+    private function arr(array $items): array
+    {
+        $isList = array_filter($items, static fn ($i) => $i[0] !== null) === [];
+        $next = 0;
+        $out = [];
+        foreach ($items as [$k, $v]) {
+            $v = $this->c($v);
+            if ($isList) {
+                $out[] = $v;
+                continue;
+            }
+            if ($k === null) {
+                $k = ['num', (string)$next++];
+            } elseif ($k[0] === 'num') {
+                $next = max($next, (int)$k[1] + 1);
+            }
+            $k = $k[0] === 'bare' && !$this->project->isConstant($k[1]) ? ['str', $k[1]] : $k;
+            $out[] = match (true) {
+                $k[0] === 'str' => $this->key($k[1]),
+                $k[0] === 'num' && $k[1][0] !== '-' => $k[1],
+                default => '(' . $this->c($k) . ')',
+            } . ': ' . $v;
+        }
+
+        return [$isList ? '[' . implode(', ', $out) . ']' : '{' . implode(', ', $out) . '}', self::PRIMARY];
+    }
+
+    private function staticCall(array $a): array
+    {
+        [, $class, $member, $args] = $a;
+        if (is_array($class)) { // $smarty.const.Foo::BAR or $class::BAR
+            if ($class[0] === 'attr' && $class[1] === ['attr', ['var', 'smarty'], ['str', 'const'], '.'] && $class[2][0] === 'str') {
+                return ['constant(' . $this->str($class[2][1] . '::' . $member) . ')', self::PRIMARY];
+            }
+            $what = $this->p($class, self::PRIMARY) . " ~ '::$member'";
+
+            return $args === null && $member[0] !== '$' ? ["constant($what)", self::PRIMARY] : ["smarty_static($what" . ($args ? ', [' . $this->argList($args) . ']' : '') . ')', self::PRIMARY];
+        }
+        if ($args === null && $member[0] !== '$') {
+            return [(isset($this->project->registeredClasses[$class]) ? 'smarty_constant(' : 'constant(') . $this->str("$class::$member") . ')', self::PRIMARY];
+        }
+
+        return ['smarty_static(' . $this->str("$class::$member") . ($args ? ', [' . $this->argList($args) . ']' : '') . ')', self::PRIMARY];
+    }
+
+    private function argList(array $args): string
+    {
+        return implode(', ', array_map(fn ($a) => $this->c($a), $args));
+    }
+
+    /** x|filter(args) */
+    private function filter(array $base, string $filter, array $args = [], bool $out = false): array
+    {
+        [$code, $prec] = $this->e($base, $out);
+
+        return [($prec < self::PRIMARY ? "($code)" : $code) . '|' . $filter . ($args ? '(' . $this->argList($args) . ')' : ''), self::PRIMARY];
+    }
+
+    // ---- functions & modifiers
+
+    /** PHP functions, also used as modifiers: {count($x)} = {$x|count} */
+    private function func(string $name, array $a, bool $out = false): array
+    {
+        $lc = strtolower($name);
+        $n = count($a);
+        $isStr = static fn (?array $x) => $x !== null && $x[0] === 'str';
+        if ($n > 0) {
+            switch ($lc) {
+                case 'isset':
+                    return [implode(' and ', array_map(fn ($x) => $this->orNull($x) . ' is not null', $a)), $n === 1 ? self::CMP : self::AND];
+                case 'empty':
+                    return $this->isSafe($a[0]) ? $this->not($a[0]) : ['not (' . $this->c($a[0]) . ' ?? null)', self::NOT];
+                case 'is_null':
+                    return [$this->orNull($a[0]) . ' is null', self::CMP];
+                case 'count': case 'sizeof': case 'strlen': case 'mb_strlen':
+                    return $this->filter($a[0], 'length');
+                case 'in_array':
+                    return $n >= 2 ? [$this->p($a[0], self::ADD) . ' in ' . $this->p($a[1], self::ADD), self::CMP] : throw new ConvertError('in_array() needs 2 arguments');
+                case 'array_key_exists':
+                    return [$this->p($a[1], self::PRIMARY) . $this->member($a[0]) . ' is defined', self::CMP];
+                case 'strtolower': case 'mb_strtolower':
+                    return $this->filter($a[0], 'lower');
+                case 'strtoupper': case 'mb_strtoupper':
+                    return $this->filter($a[0], 'upper');
+                case 'implode': case 'join':
+                    if ($n === 2) { // implode() accepts both orders
+                        [$sep, $list] = $isStr($a[1]) && !$isStr($a[0]) ? [$a[1], $a[0]] : $a;
+
+                        return $this->filter($list, 'join', [$sep]);
+                    }
+
+                    return $this->filter($a[0], 'join');
+                case 'explode':
+                    return $this->filter($a[1] ?? throw new ConvertError('explode() needs 2 arguments'), 'split', array_merge([$a[0]], array_slice($a, 2)));
+                case 'nl2br':
+                    if ($a[0][0] === 'mod' && $a[0][1] === 'escape' && in_array($this->literal($a[0][3][0] ?? ['str', 'html']), ['html', 'htmlall'], true)) {
+                        return $this->filter($a[0][2], 'nl2br'); // Twig's nl2br escapes on its own
+                    }
+
+                    if ($this->project->autoescape === 'html') { // without |raw, the text has to be escaped
+                        return $this->filter($a[0], 'nl2br');
+                    }
+
+                    return $this->filter(['raw', $this->filter($a[0], 'raw')[0], self::PRIMARY], 'nl2br');
+                case 'htmlspecialchars': case 'htmlentities':
+                    return $this->filter($a[0], 'escape', [], $out);
+                case 'rawurlencode':
+                    return $this->filter($a[0], 'url_encode');
+                case 'strip_tags':
+                    return $n === 1 ? $this->filter($a[0], 'striptags') : $this->filter($a[0], 'striptags', [$a[1]]);
+                case 'trim': case 'number_format': case 'round': case 'json_encode':
+                    return $this->filter($a[0], $lc, array_slice($a, 1));
+                case 'abs':
+                    return $this->filter($a[0], 'abs');
+                case 'floor': case 'ceil':
+                    return $this->filter($a[0], 'round', [['num', '0'], ['str', $lc]]);
+                case 'array_merge':
+                    $r = $this->filter($a[0], 'merge', [$a[1] ?? ['arr', []]]);
+                    foreach (array_slice($a, 2) as $x) {
+                        $r = [$r[0] . '|merge(' . $this->c($x) . ')', self::PRIMARY];
+                    }
+
+                    return $r;
+                case 'array_keys':
+                    return $n === 1 ? $this->filter($a[0], 'keys') : ['array_keys(' . $this->argList($a) . ')', self::PRIMARY];
+                case 'array_reverse':
+                    return $this->filter($a[0], 'reverse', array_slice($a, 1));
+                case 'reset': case 'current':
+                    return $this->filter($a[0], 'first');
+                case 'end':
+                    return $this->filter($a[0], 'last');
+                case 'key':
+                    return $this->filter($a[0], 'keys|first');
+                case 'pow':
+                    return $this->binary('**', $a[0], $a[1]);
+                case 'sprintf':
+                    return $this->filter($a[0], 'format', array_slice($a, 1));
+                case 'date':
+                    return $this->filter($a[1] ?? ['str', 'now'], 'date', [$a[0]]);
+                case 'constant': case 'max': case 'min': case 'range':
+                    return [$lc . '(' . $this->argList($a) . ')', self::PRIMARY];
+                case 'print_r': case 'var_export':
+                    return $this->filter($a[0], $lc, [['const', 'true']]);
+            }
+        }
+        if ($lc === 'time' && $n === 0) {
+            return ["'now'|date('U')", self::PRIMARY];
+        }
+        $short = basename(str_replace('\\', '/', $name));
+        if (!function_exists($name) && !$this->project->hasFunction($name)) {
+            $this->project->unknownPlugin('PHP function', $name, $this->file, $this->line);
+        }
+        if (str_contains($name, '\\') || in_array($short, self::TWIG_FUNCTIONS, true) || in_array($short, self::RUNTIME_FUNCTIONS, true)) {
+            return ['smarty_php(' . $this->str($name) . ($a ? ', ' . $this->argList($a) : '') . ')', self::PRIMARY];
+        }
+
+        return [$name . '(' . $this->argList($a) . ')', self::PRIMARY];
+    }
+
+    private function modifier(string $name, array $base, array $args, bool $out): array
+    {
+        if (isset($this->project->plugins['modifier'][$name])) { // the project's own plugin
+            return in_array($name, self::TWIG_FILTERS, true) || in_array($name, self::RUNTIME_FILTERS, true) || str_starts_with($name, 'smarty_')
+                ? $this->filter($base, 'smarty_modifier', $args ? [['str', $name], ['arr', array_map(static fn ($a) => [null, $a], $args)]] : [['str', $name]])
+                : $this->filter($base, $name, $args);
+        }
+        $first = $this->literal($args[0] ?? null);
+        switch ($name) {
+            case 'upper': case 'lower':
+                return $this->filter($base, $name, [], $out);
+            case 'escape':
+                return $this->escape($base, $args, $out);
+            case 'default':
+                return $this->defaultValue($base, $args ?: [['str', '']], $out);
+            case 'cat':
+                return [implode(' ~ ', array_map(fn ($x) => $this->p($x, self::PRIMARY), array_merge([$base], $args))), self::CONCAT];
+            case 'count': case 'sizeof': case 'strlen':
+                return $this->filter($base, 'length');
+            case 'capitalize':
+                return $this->filter($base, 'smarty_capitalize', $args);
+            case 'date_format':
+                return $this->dateFormat($base, $args, $out);
+            case 'string_format':
+                return $this->filter($args[0] ?? ['str', '%s'], 'format', [$base]);
+            case 'replace':
+                if (count($args) === 2) {
+                    $k = $args[0][0] === 'str' ? $this->str($args[0][1]) : '(' . $this->c($args[0]) . ')';
+
+                    return $first === '' ? $this->e($base) : [$this->p($base, self::PRIMARY) . "|replace({{$k}: " . $this->c($args[1]) . '})', self::PRIMARY];
+                }
+                break;
+            case 'strip_tags':
+                if ($first === 'false') {
+                    return $this->filter($base, 'striptags');
+                }
+
+                return $this->filter($base, 'strip_tags');
+            case 'noprint':
+                return ["''", self::PRIMARY];
+        }
+        if (in_array($name, self::RUNTIME_FILTERS, true)) {
+            return $this->filter($base, $name, $args);
+        }
+        if ($name === 'debug_print_var' || $name === 'var_dump') {
+            return $this->filter($base, 'debug_print_var');
+        }
+        $result = $this->func($name, array_merge([$base], $args), $out);
+        if (str_starts_with($result[0], $name . '(')) { // not known to func(): use the filter syntax
+            return in_array($name, self::TWIG_FILTERS, true) ? $result : $this->filter($base, $name, $args);
+        }
+
+        return $result;
+    }
+
+    private function escape(array $base, array $args, bool $out): array
+    {
+        $type = $args ? $this->literal($args[0]) : 'html';
+        $double = $this->literal($args[2] ?? null) !== 'false';
+        if ($type === 'htmlall' && $this->project->exactEscape) {
+            return $this->filter($base, 'smarty_escape_htmlall', [], $out);
+        }
+        if ($double && in_array($type, ['html', 'htmlall'], true)) {
+            return $this->filter($base, 'escape', [], $out);
+        }
+        if ($type === 'url') {
+            return $this->filter($base, 'url_encode');
+        }
+        if ($type === 'javascript' || $type === 'js') {
+            return $this->project->exactEscape ? $this->filter($base, 'smarty_escape_js', [], $out) : $this->filter($base, 'escape', [['str', 'js']], $out);
+        }
+
+        return $this->filter($base, 'smarty_escape', $args);
+    }
+
+    /**
+     * Smarty only replaces undefined, null and ''. Twig also replaces false and [], which breaks {$show|default:true},
+     * so |default is only used where it doesn't matter.
+     */
+    private function defaultValue(array $base, array $args, bool $out): array
+    {
+        $d = $args[0];
+        $falsy = in_array($d, [['str', ''], ['num', '0'], ['const', 'false'], ['const', 'null'], ['arr', []]], true);
+        if ($out || $falsy || in_array($d[0], ['str', 'bare', 'dq'], true)) {
+            $r = $this->filter($base, 'default', [$d], $out);
+        } else {
+            $b = $this->p($base, self::PRIMARY);
+            $isEmpty = $this->isSafe($base) ? "$b is null or $b is same as('')" : "($b ?? '') is same as('')";
+            $r = ["$isEmpty ? " . $this->p($d, self::OR) . " : $b", self::LOW];
+        }
+        foreach (array_slice($args, 1) as $x) {
+            $r = $this->defaultValue(['raw', $r[0], $r[1]], [$x], $out);
+        }
+
+        return $r;
+    }
+
+    private function dateFormat(array $base, array $args, bool $out): array
+    {
+        $format = $args ? $this->literal($args[0]) : '%b %e, %Y';
+        $php = $format === null ? null : $this->phpDateFormat($format);
+        $isNow = $base === ['attr', ['var', 'smarty'], ['str', 'now'], '.'] || ($base[0] === 'func' && strtolower($base[1]) === 'time');
+        if ($php === null || count($args) > 2 || (!$isNow && !in_array($base[0], ['var', 'attr'], true))) {
+            return $this->filter($base, 'smarty_date_format', $args);
+        }
+        if (preg_match('~%[aAbBhcxX]~', $format) && $this->project->usesLocale) {
+            $this->report('warn', "date_format:\"$format\" depends on setlocale(), Twig's |date always prints english names (see format_datetime of twig/intl-extra)");
+        }
+        $filter = '|date(' . $this->str($php) . ')';
+        if ($isNow) {
+            return ["'now'$filter", self::PRIMARY];
+        }
+        $b = $this->c($base);
+        if (isset($args[1]) && $args[1] !== ['str', '']) {
+            return ["($b ?: " . $this->p($args[1], self::PRIMARY) . ")$filter", self::PRIMARY];
+        }
+
+        return ["$b ? $b$filter" . ($out ? '' : " : ''"), self::LOW]; // Twig prints the current date for empty values, Smarty prints nothing
+    }
+
+    /** strftime() format => date() format, null if that's not possible */
+    private function phpDateFormat(string $format): ?string
+    {
+        if (!str_contains($format, '%')) {
+            return $format;
+        }
+        $out = '';
+        for ($i = 0, $n = strlen($format); $i < $n; ++$i) {
+            if ($format[$i] !== '%') {
+                $out .= (ctype_alpha($format[$i]) || $format[$i] === '\\' ? '\\' : '') . $format[$i];
+            } elseif (isset(self::STRFTIME[$format[$i + 1] ?? ''])) {
+                $out .= self::STRFTIME[$format[++$i]];
+            } else {
+                return null;
+            }
+        }
+
+        return $out;
+    }
+}

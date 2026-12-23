@@ -1,0 +1,94 @@
+<?php
+/** php tests/cli.php  -  checks the options of smarty2twig.php with small generated projects */
+declare(strict_types=1);
+
+$tmp = sys_get_temp_dir() . '/smarty2twig-cli-' . getmypid();
+$fail = 0;
+$check = static function (bool $ok, string $what, string $details = '') use (&$fail): void {
+    echo $ok ? 'ok   ' : 'FAIL ', $what, $ok || $details === '' ? '' : "\n" . $details, "\n";
+    $fail += $ok ? 0 : 1;
+};
+$new = static function (string $name, array $files) use ($tmp): string {
+    foreach ($files as $f => $content) {
+        is_dir(dirname("$tmp/$name/$f")) || mkdir(dirname("$tmp/$name/$f"), 0777, true);
+        file_put_contents("$tmp/$name/$f", $content);
+    }
+
+    return "$tmp/$name";
+};
+$run = static function (string ...$args): array {
+    exec('php ' . escapeshellarg(dirname(__DIR__) . '/smarty2twig.php') . ' ' . implode(' ', array_map('escapeshellarg', $args)) . ' 2>&1', $out, $code);
+
+    return [$code, implode("\n", $out)];
+};
+$tree = static function (string $dir) use (&$tree): array {
+    $r = [];
+    foreach (array_diff(scandir($dir), ['.', '..']) as $f) {
+        is_dir("$dir/$f") ? $r += array_combine(array_map(static fn ($k) => "$f/$k", array_keys($t = $tree("$dir/$f"))), $t) : $r[$f] = file_get_contents("$dir/$f");
+    }
+
+    return $r;
+};
+$base = [
+    'index.php' => "<?php\nrequire 'libs/Smarty.class.php';\n\$s = new Smarty();\n\$s->assign('a', 1);\n\$s->display('a.tpl');\n",
+    'templates/a.tpl' => "{\$a} {include file='b.tpl'}",
+    'templates/b.tpl' => '{if $a}yes{/if}',
+];
+
+// --dry-run
+$d = $new('dry', $base);
+[$code, $out] = $run($d, '--dry-run');
+$check($code === 0 && $tree($d) == $base, '--dry-run changes nothing', $out);
+[$code, $out] = $run($d, "$tmp/dry-out", '--dry-run');
+$check($code === 0 && !file_exists("$tmp/dry-out"), '--dry-run does not create the output directory', $out);
+
+// output directory
+[$code, $out] = $run($d, "$tmp/copy");
+$t = $tree("$tmp/copy");
+$check($code === 0 && $tree($d) == $base, 'the source is not touched', $out);
+$check(!isset($t['templates/a.tpl']) && $t['templates/a.twig'] === "{{ a }} {% include 'b.twig' %}" && $t['templates/b.twig'] === '{% if a %}yes{% endif %}', 'templates are replaced in the copy', print_r($t['templates/a.twig'] ?? null, true));
+$check(str_contains($t['index.php'], "display('a.twig')") && str_contains($t['index.php'], 'smarty-twig/bootstrap.php') && isset($t['smarty-twig/bootstrap.php']), 'PHP code is rewritten', $t['index.php']);
+[$code, $out] = $run($d, "$tmp/copy");
+$check($code === 2 && str_contains($out, 'not empty'), 'a non-empty output directory needs --force', $out);
+[$code, $out] = $run($d, "$tmp/copy", '--force');
+$check($code === 0 && $tree("$tmp/copy") == $t, '--force: same result again', $out);
+
+// in place
+$d = $new('inplace', $base);
+[$code, $out] = $run($d);
+$t = $tree($d);
+$check($code === 0 && $t['templates/a.tpl'] === $base['templates/a.tpl'] && isset($t['templates/a.twig'], $t['templates/b.twig']), 'in place: .tpl files are kept', $out);
+[$code, $out] = $run($d);
+$t2 = $tree($d);
+$diff = array_keys(array_filter($t2, static fn ($v, $k) => ($t[$k] ?? null) !== $v, ARRAY_FILTER_USE_BOTH));
+$check($code === 0 && $diff === ['smarty2twig-report.md'] && count($t) === count($t2), 'in place: running it twice only changes the report', implode(', ', $diff));
+file_put_contents("$d/templates/a.twig", 'edited by hand');
+[$code, $out] = $run($d, '--delete');
+$check($code === 1 && file_get_contents("$d/templates/a.twig") === 'edited by hand' && is_file("$d/templates/a.tpl"), 'in place --delete: a changed .twig is kept, and so is its .tpl', $out);
+$check(!is_file("$d/templates/b.tpl") && is_file("$d/templates/b.twig"), 'in place --delete: other .tpl files are removed');
+
+// --no-php, --ext, delimiters, --skip
+$d = $new('ext', ['tpl/a.html' => '<{$a}> { b } <{include file="sub/b.html"}>', 'tpl/sub/b.html' => '<{$b|escape}>', 'old/x.html' => '<{$old}>'] + $base);
+[$code, $out] = $run($d, "$tmp/ext-out", '--no-php', '--tpl-ext=html', '--ext=html.twig', '--left=<{', '--right=}>', '--templates=tpl', '--skip=old', '--autoescape=raw');
+$t = $tree("$tmp/ext-out");
+$check(($t['tpl/a.html.twig'] ?? '') === "{{ a|raw }} { b } {% include 'sub/b.html.twig' %}" && ($t['tpl/sub/b.html.twig'] ?? '') === '{{ b|escape }}', '--ext --tpl-ext --left --right --autoescape=raw', $out . "\n" . print_r($t, true));
+$check($t['index.php'] === $base['index.php'] && !isset($t['smarty-twig/bootstrap.php']) && !isset($t['old/x.html.twig']), '--no-php, --skip', implode("\n", array_keys($t)));
+
+// notes about PHP code
+$d = $new('notes', ['a.php' => "<?php\n\$smarty = new Smarty();\n\$smarty->enableSecurity('My_Policy');\nclass My_Policy extends Smarty_Security {}\nclass R extends Smarty_Resource_Custom {}\n\$smarty->registerFilter('pre', 'x');\n\$smarty->caching = 1;\n\$smarty->fetch('string:{\$a}');\n"] + $base);
+[$code, $out] = $run($d, "$tmp/notes-out");
+$md = (string)file_get_contents("$tmp/notes-out/smarty2twig-report.md");
+foreach (['security policy' => 3, 'own template resources' => 5, 'pre, post' => 6, 'output cache' => 7, 'inline Smarty template' => 8] as $text => $line) {
+    $check((bool)preg_match("~`a\\.php:$line` .*$text~", $md), "report: $text", $md);
+}
+$check($code === 1, 'exit code 1 if there are TODOs');
+$php = "$tmp/notes-out/load.php";
+file_put_contents($php, '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php'; \$s = new Smarty(); \$s->enableSecurity('My_Policy');\nclass My_Policy extends Smarty_Security { public \$php_functions = []; }\nclass R extends Smarty_Resource_Custom { protected function fetch(\$name, &\$source, &\$mtime) {} }\n\$s->registerResource('db', new R()); echo 'loaded';");
+$check(shell_exec('php ' . escapeshellarg($php) . ' 2>&1') === 'loaded', 'classes which extend Smarty_Security & Co. can be loaded', (string)shell_exec('php ' . escapeshellarg($php) . ' 2>&1'));
+
+// errors
+$check($run("$tmp/nope")[0] === 2 && $run($d, '--foo')[0] === 2 && $run()[0] === 2, 'wrong arguments: exit code 2');
+
+exec('rm -rf ' . escapeshellarg($tmp));
+echo $fail ? "$fail checks failed\n" : "all checks passed\n";
+exit($fail ? 1 : 0);

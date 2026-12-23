@@ -1,1 +1,80 @@
-# smarty2twig
+# smarty2twig 🔥
+
+Converts a whole PHP project from Smarty to Twig: the templates **and** the PHP side.
+One-shot tool: run it, read the report, click through the app, throw the tool away.
+
+```bash
+composer install
+php smarty2twig.php /path/to/project /path/to/converted-copy
+php verify.php /path/to/project          # optional: compares the real Smarty with the converted templates
+```
+
+Without the second path the project is converted **in place** (commit first!). `--dry-run` only shows the summary,
+`--help` lists all options.
+
+## What happens
+
+| Before | After |
+| --- | --- |
+| `foo.tpl` | `foo.twig` (`--ext=.html.twig` if you like) |
+| `new Smarty()`, `->assign()`, `->display('foo.tpl')` | same code, but `Smarty` is now a Twig based drop-in class (`smarty-twig/`), `'foo.tpl'` becomes `'foo.twig'` |
+| `require '.../Smarty.class.php'` | `require_once '.../smarty-twig/bootstrap.php'` |
+| `smarty/smarty` in `composer.json` | `twig/twig` + autoload of the bootstrap file |
+| your plugins (`registerPlugin()`, `function.foo.php`, `modifier.bar.php`, ...) | keep working, call them as `{{ foo({a: 1}) }}`, `{{ x\|bar }}`, `{% smarty_block 'baz' with {...} %}` |
+
+```smarty
+{foreach from=$products item=p name=list}
+  {$smarty.foreach.list.iteration}. {$p.name|escape|upper}{if !$smarty.foreach.list.last}, {/if}
+{foreachelse}nothing{/foreach}
+```
+```twig
+{% for p in products %}
+  {{ loop.index }}. {{ p.name|escape|upper }}{% if not loop.last %}, {% endif %}
+{% else %}nothing{% endfor %}
+```
+
+Everything which needs your attention is in `smarty2twig-report.md` with file and line: TODOs (exit code 1),
+warnings, plugins which could not be found.
+
+## Autoescaping
+
+- `off` (default): Twig runs without autoescaping, exactly like Smarty. Safe for the migration, but XSS holes stay XSS holes.
+- `raw`: for a Twig with autoescaping (Symfony). Values which were not escaped get a visible `|raw`: grep for it and clean up.
+- `html`: the project already uses `$smarty->escape_html = true` (detected). Values which are explicitly escaped as well,
+  `{$x|escape}`, are escaped once instead of twice.
+
+## Using the templates with your own Twig / Symfony
+
+```php
+SmartyTwig::install($twig, ['/path/to/smarty/plugins']); // adds the few functions, filters and tags Twig doesn't have
+```
+
+Convert with `--no-php --autoescape=raw --ext=.html.twig` and copy `runtime/SmartyTwig.php` into your project.
+
+## Has to be done by hand (the report tells you where)
+
+- `{php}` blocks and other PHP inside of templates
+- inline templates (`fetch('string:...')`), templates from a database (`Smarty_Resource_Custom`)
+- **security policies (`Smarty_Security`) have no effect anymore** and, like in Smarty without a policy, templates can call
+  every PHP function: use Twig's sandbox if untrusted people edit templates
+- pre/post filters; the output cache (every request renders the template)
+
+## Known differences
+
+- `{foreach}` over a string/number: Smarty runs once, Twig doesn't run at all. Loop variables are gone after the loop (warning).
+- `{math}` with an empty or non-numeric value: Smarty prints nothing, Twig calculates with 0 or throws a TypeError.
+- `|date_format` with month/day names is always english, `setlocale()` is ignored (warning).
+- `|escape:'javascript'` and `htmlall` use Twig's escaper: other characters, same meaning.
+- `|strlen` counts characters, not bytes.
+- Whitespace can differ next to `{strip}`, comments and at the start of a file.
+- Magic `__get()` without `__isset()`: Twig treats the property as missing.
+
+## Tests
+
+```bash
+php tests/run.php    # snippets: real Smarty 4 vs. converted Twig
+php tests/e2e.php    # two demo projects: run, convert, run again, compare
+php tests/cli.php    # command line options
+```
+
+Smarty 4 is the reference. Smarty 2/3 syntax is supported but was not compared with those versions, neither was Smarty 5.
