@@ -9,7 +9,7 @@
         "twig/twig": "^3.21"
     },
     "require-dev": {
-        "smarty/smarty": "^4.5"
+        "smarty/smarty": "^5.0"
     },
     "config": {"sort-packages": true}
 }
