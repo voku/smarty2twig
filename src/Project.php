@@ -20,7 +20,7 @@ final class Project
     /** @var array<string, list<array{file: string, partial: string, defaults: array}>> {function name=...} */
     public array $functions = [];
     public array $exportedNames = [];
-    /** @var array<string, array<string, true>> file => captures which are used by the template that includes it */
+    /** @var array<string, array<string, bool>> file => captures which are used by the template that includes it (true) or by all */
     public array $exportedCaptures = [];
     public string $allTemplates = '';
     public bool $usesLocale = false;
@@ -338,6 +338,12 @@ final class Project
         unset($defs);
         foreach ($captures as $file => $names) { // {$smarty.capture.foo} is global in Smarty, so it can come from an included file
             foreach (array_unique($names) as $name) {
+                if (preg_match('~(?:!|\bnot\s|\bempty\s*\(|\bisset\s*\()\s*\$smarty\.capture\.' . $name . '\b.*?\bcapture\s+(?:[^}]*?\bname\s*=\s*)?["\']?' . $name . '\b~s', $this->templates[$file])) { // {if !$smarty.capture.foo}{capture name=foo}1{/capture}...{/if} = include once
+                    $this->exportedCaptures[$file]["capture_$name"] = false;
+                    $this->exportedNames[] = "capture_$name";
+                    $this->exporters[basename($file)] = true;
+                    continue;
+                }
                 foreach ($includes as $f => $list) {
                     if ($f !== $file && in_array(basename($file), $list, true) && !in_array($name, $captures[$f] ?? [], true) && preg_match('~\bsmarty\.capture\.' . $name . '\b~', $this->templates[$f])) {
                         $this->exportedCaptures[$file]["capture_$name"] = true;
@@ -361,7 +367,7 @@ final class Project
     {
         [$left, $right] = $this->delimiters($file);
 
-        return new SmartyScanner($left, $right, $this->autoLiteral);
+        return new SmartyScanner($left, $right, $this->autoLiteral, $this->autoescape === 'html');
     }
 
     /** @return array{string, string} */
@@ -386,7 +392,8 @@ final class Project
         $re = [];
         foreach ($pairs as $l => $r) {
             [$l, $r] = [preg_quote((string)$l, '~'), preg_quote($r, '~')];
-            $re[] = "$l(?=(?:/?(?:if|else|elseif|foreach|section|include|assign|literal|capture|strip|block|extends)\b|/[a-z]\w*\s*(?=$r)|\\$[A-Za-z_])(?:(?!$l|$r).)*$r)";
+            $names = $l === '\<' ? '(?!)' : "/?section\b|/[a-z]\w*\s*(?=$r)"; // <section> and </body> are HTML
+            $re[] = "$l(?=(?:/?(?:if|else|elseif|foreach|include|assign|literal|capture|strip|block|extends)\b|$names|\\$[A-Za-z_])(?:(?!$l|$r).)*$r)";
         }
         $votes = [];
         foreach ($this->templates as $file => $src) {
@@ -408,9 +415,14 @@ final class Project
         uksort($total, static fn ($a, $b) => $total[$b] <=> $total[$a] ?: strlen((string)$a) <=> strlen((string)$b)); // [{$x}] can be a JS array, too
         $this->left = (string)array_key_first($total);
         $this->right = $pairs[$this->left];
+        $isCommon = []; // {{ is the main delimiter in most of the files which have it, so {$x} in there is only text for the next step
+        foreach ($this->phpDelimiters as $l => $_) {
+            $users = array_filter($votes, static fn ($list) => isset($list[$l]));
+            $isCommon[$l] = 2 * count(array_filter($users, fn ($list) => $list[$l] > ($list[$this->left] ?? 0))) >= count($users);
+        }
         foreach ($votes as $file => $list) { // some projects switch the delimiters for some of the templates
             foreach (array_intersect_key($this->phpDelimiters, $list) as $l => $r) {
-                if ($l !== $this->left && (strlen($l) > strlen($this->left) || !isset($list[$this->left]))) {
+                if ($l !== $this->left && (!isset($list[$this->left]) || ($isCommon[$l] && $list[$l] * 10 >= $list[$this->left]))) {
                     $this->fileDelimiters[$file] = [$l, $r];
                 }
             }

@@ -106,6 +106,24 @@ $d = $new('delims', ['index.php' => "<?php\n\$smarty->left_delimiter = '<{';\n\$
 $t = $tree("$tmp/delims-out");
 $check(($t['templates/a.twig'] ?? '') === "[{{ a }}] {% if a %}{ x: [{{ b }}] }{% endif %}{% include 'b.twig' %}" && ($t['templates/c.twig'] ?? '') === "{{ a }}{% if a %}{ color: red }{% endif %}{% include 'b.twig' %}", 'delimiters are detected for each file', $out . "\n" . ($t['templates/a.twig'] ?? '') . "\n" . ($t['templates/c.twig'] ?? ''));
 
+
+// ... but "{{$x}}" in one file isn't another delimiter, if PHP code uses "{{" for something else
+$tpl = ['templates/a.tpl' => '{$a}{if $a}{$b}{/if}{include file="b.tpl"}', 'templates/b.tpl' => '{$b}{$c}{$d}'];
+$d = $new('braces', ['index.php' => "<?php\n\$other->left_delimiter = '{{';\n\$other->right_delimiter = '}}';\n", 'templates/js.tpl' => '<script>x({{$a}});</script>{$b}{$c}'] + $tpl);
+[$code, $out] = $run($d, "$tmp/braces-out");
+$t = $tree("$tmp/braces-out");
+$check(str_contains($t['templates/js.twig'] ?? '', '</script>{{ b }}{{ c }}') && ($t['templates/a.twig'] ?? '') === "{{ a }}{% if a %}{{ b }}{% endif %}{% include 'b.twig' %}", '{{$x}} in a file with { } is no other delimiter', $out . "\n" . ($t['templates/js.twig'] ?? ''));
+$d = $new('double', ['index.php' => "<?php\n\$smarty->left_delimiter = '{{';\n\$smarty->right_delimiter = '}}';\n", 'templates/a.tpl' => '{{$a}} { x } {{if $b}}b{{/if}}{{$c}}{{include file="b.tpl"}}', 'templates/b.tpl' => '{{$a}}{{$b}}']);
+[$code, $out] = $run($d, "$tmp/double-out");
+$t = $tree("$tmp/double-out");
+$check(($t['templates/a.twig'] ?? '') === "{{ a }} { x } {% if b %}b{% endif %}{{ c }}{% include 'b.twig' %}", '{{ }} is a delimiter, if most of the tags use it', $out . "\n" . ($t['templates/a.twig'] ?? ''));
+
+// ... and "<" doesn't make HTML a template
+$d = $new('html', ['test.php' => "<?php\n\$smarty->left_delimiter = '<';\n\$smarty->right_delimiter = '>';\n", 'templates/footer.tpl' => "<section>x</section></BODY>\n</HTML>", 'templates/b.tpl' => '<$b><if $a>x</if>'] + ['templates/a.tpl' => $tpl['templates/a.tpl']]);
+[$code, $out] = $run($d, "$tmp/html-out");
+$t = $tree("$tmp/html-out");
+$check(($t['templates/footer.twig'] ?? '') === "<section>x</section></BODY>\n</HTML>" && ($t['templates/b.twig'] ?? '') === '{{ b }}{% if a %}x{% endif %}', '< > as delimiters: HTML tags are kept', $out . "\n" . ($t['templates/footer.twig'] ?? '') . "\n" . ($t['templates/b.twig'] ?? ''));
+
 // errors
 $check($run("$tmp/nope")[0] === 2 && $run($d, '--foo')[0] === 2 && $run()[0] === 2, 'wrong arguments: exit code 2');
 

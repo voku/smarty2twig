@@ -98,14 +98,14 @@ $setup = static function ($s) use ($tmp, $filter): void {
 $_GET['foo'] = 'GET';
 $fail = 0;
 $cases = array_map(static fn ($case) => [$case, $aux, 'off'], require __DIR__ . '/cases.php');
-// found by converting real projects: separated by "---", ">>> name.tpl" starts another file, every case runs without and with $escape_html
+// found by converting real projects: separated by "---", ">>> name.tpl" starts another file, every case runs without $escape_html, with it and with "|raw" instead
 foreach (preg_split('~^---\n~m', file_get_contents(__DIR__ . '/dogfood.txt')) as $i => $case) {
     $parts = preg_split('~\n>>> (\S+)\n~', rtrim($case, "\n"), -1, PREG_SPLIT_DELIM_CAPTURE);
     $files = ['case.php' => $aux['case.php']];
     for ($j = 1; isset($parts[$j]); $j += 2) {
         $files[$parts[$j]] = $parts[$j + 1];
     }
-    foreach (['off', 'html'] as $mode) {
+    foreach (['off', 'html', 'raw'] as $mode) {
         $cases["d$i-$mode"] = [$parts[0], $files, $mode];
     }
 }
@@ -142,7 +142,7 @@ foreach ($cases as $i => [$case, $files, $mode]) {
         $twigCode = $p->output['case.twig'];
         $s = new SmartyTwig();
         $s->setTemplateDir("$dir/twig")->setCompileDir("$dir/c")->setConfigDir($dir);
-        $s->escape_html = $mode === 'html';
+        $s->escape_html = $mode !== 'off';
         $setup($s);
         $actual = $s->fetch('case.tpl');
     } catch (Throwable $e) {

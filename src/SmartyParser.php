@@ -9,7 +9,7 @@ final class ConvertError extends RuntimeException
 /** Splits a Smarty template into text / comment / literal / php / tag tokens. */
 final class SmartyScanner
 {
-    public function __construct(public string $l = '{', public string $r = '}', public bool $autoLiteral = true)
+    public function __construct(public string $l = '{', public string $r = '}', public bool $autoLiteral = true, public bool $escape = false)
     {
     }
 
@@ -158,6 +158,9 @@ final class SmartyScanner
  */
 final class SmartyExpr
 {
+    /** not escaped inside of a string: "$x{$x->y()}" */
+    public const VARIABLE = ['var', 'dynvar', 'attr', 'secidx', 'loopprop', 'call', 'tern', 'elvis'];
+
     public int $p = 0;
     private int $n;
     private int $tern = 0;
@@ -173,7 +176,8 @@ final class SmartyExpr
 
     public function __construct(public string $s, private SmartyScanner $scan)
     {
-        $this->n = strlen($s);
+        $this->s = str_replace("\r\n", "\n", $s); // Smarty does the same
+        $this->n = strlen($this->s);
     }
 
     // ---- helpers
@@ -329,6 +333,12 @@ final class SmartyExpr
                 $this->p += strlen($c[0]);
                 $args[] = $this->value(false);
             }
+            while ($args && $m[1] === 'cat' && ($op = $this->match('(\s?)([-+*/%])\1(?=[\d$(])'))) { // |cat:$x+1 = |cat:($x+1), at least in Smarty 2
+                $l = array_pop($args);
+                $r = $this->value(false);
+                $args[] = $l[0] === 'bin' && in_array($op[2], ['*', '/', '%'], true) && in_array($l[1], ['+', '-'], true)
+                    ? ['bin', $l[1], $l[2], ['bin', $op[2], $l[3], $r]] : ['bin', $op[2], $l, $r];
+            }
             $v = ['mod', $m[1], $v, $args];
         }
 
@@ -348,6 +358,8 @@ final class SmartyExpr
             return ['str', strtr($m[1], ['\\\\' => '\\', "\\'" => "'"])];
         }
         if ($c === '(') {
+            ++$this->p;
+
             return $this->group(function () {
                 $e = $this->expr();
                 $this->expect('\)', '")"');
@@ -396,9 +408,6 @@ final class SmartyExpr
     {
         [$t, $a] = [$this->tern, $this->noArgs];
         [$this->tern, $this->noArgs] = [0, false];
-        if (($this->s[$this->p] ?? '') === '(') {
-            ++$this->p;
-        }
         $v = $fn();
         [$this->tern, $this->noArgs] = [$t, $a];
 
@@ -535,9 +544,9 @@ final class SmartyExpr
 
     private function doubleQuoted(): array
     {
-        $start = ++$this->p;
+        ++$this->p;
         $parts = [];
-        $buf = '';
+        $buf = $source = '';
         $complex = false;
         $flush = static function () use (&$parts, &$buf): void {
             if ($buf !== '') {
@@ -556,30 +565,38 @@ final class SmartyExpr
             }
             if ($c === '\\') {
                 $buf .= substr($this->s, $this->p, 2);
+                $source .= self::unescape(substr($this->s, $this->p, 2));
                 $this->p += 2;
             } elseif ($c === '`' && ($this->s[$this->p + 1] ?? '') === '$') {
                 $flush();
                 ++$this->p;
+                $from = $this->p;
                 $parts[] = $this->group(fn () => $this->expr());
+                $source .= $this->scan->l . substr($this->s, $from, $this->p - $from) . $this->scan->r;
                 $this->expect('`', 'a closing backtick');
             } elseif ($m = $this->match('\$(smarty(?:\.\w+)+)')) {
                 $flush();
                 $parts[] = (new self('$' . $m[1], $this->scan))->variable();
+                $source .= $this->scan->l . $m[0] . $this->scan->r;
             } elseif ($m = $this->match('\$([A-Za-z_]\w*)')) {
                 $flush();
                 $parts[] = ['var', $m[1]];
+                $source .= $this->scan->l . $m[0] . $this->scan->r;
             } elseif ($this->scan->isTagStart($this->s, $this->p)) {
                 $flush();
-                $tag = $this->nestedTag();
+                $from = $this->p;
+                $tag = $this->nestedTag(true);
+                $source .= self::unescape(substr($this->s, $from, $this->p - $from));
                 $complex = $complex || $tag[0] === 'sub';
                 $parts[] = $tag;
             } else {
                 $buf .= $c;
+                $source .= $c;
                 ++$this->p;
             }
         }
-        if ($complex) { // "a{if $b}c{/if}": convert the whole string as a small template of its own
-            return ['sub', self::unescape(substr($this->s, $start, $this->p - 1 - $start))];
+        if ($complex) { // "a{if $b}c{/if} $d": convert the whole string as a small template of its own
+            return ['sub', $source];
         }
         $flush();
         if (!$parts) {
@@ -600,7 +617,7 @@ final class SmartyExpr
     }
 
     /** a complete tag used as a value */
-    private function nestedTag(): array
+    private function nestedTag(bool $inString = false): array
     {
         $in = $this->p + strlen($this->scan->l);
         $end = $this->scan->tagEnd($this->s, $in) ?? $this->fail('unclosed tag');
@@ -613,7 +630,11 @@ final class SmartyExpr
         if (preg_match('~^([$"\'#(\[!]|\\\\?\w+(\\\\\w+)*(\(|::))~', $body)) {
             $e = new self($body, $this->scan);
             $ast = $e->expr();
-            $e->attributes(); // nofilter & co.
+            $nofilter = in_array([null, ['bare', 'nofilter']], $e->attributes(), true);
+            $isVar = $body[0] === '$' && in_array($ast[0], self::VARIABLE, true);
+            if ($this->scan->escape && !$nofilter && !($inString && $isVar)) { // "$x{$x}{$x|upper}": only the last one is escaped (yes, really)
+                $ast = $ast[0] === 'str' ? ['str', htmlspecialchars($ast[1], ENT_QUOTES)] : ['esc', $ast];
+            }
 
             return in_array($ast[0], ['num', 'str'], true) ? $ast : ['dq', [$ast]]; // the output of a tag is always a string
         }

@@ -615,6 +615,12 @@ class SmartyTwigLoader extends Twig\Loader\FilesystemLoader
         }
     }
 
+    /** _self is always the name of the converted file, no matter if the PHP code uses "foo.tpl" or "foo.twig" */
+    public function getSourceContext(string $name): Twig\Source
+    {
+        return parent::getSourceContext(preg_replace('~' . preg_quote(SmartyTwig::$tplExt, '~') . '$~', SmartyTwig::$twigExt, $name));
+    }
+
     protected function findTemplate(string $name, bool $throw = true): ?string
     {
         $name = preg_replace(['~^file:~', '~^\[(\d+)\]~', '~^\[(\w+)\]~', '~' . preg_quote(SmartyTwig::$tplExt, '~') . '$~'], ['', '@dir$1/', '@$1/', SmartyTwig::$twigExt], $name);
@@ -632,6 +638,8 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
 {
     private static array $blockVars = [];
     private static array $exports = [];
+    /** @var array<string, array<string, mixed>> template => variables created inside of a loop, see assigned() */
+    private static array $assigned = [];
     private static int $exportId = 0;
     private static array $cycles = [];
     private static array $counters = [];
@@ -660,6 +668,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             new TwigFunction('smarty_object', [self::class, 'callObject'], $ctx),
             new TwigFunction('smarty_insert', [self::class, 'callInsert'], $ctx),
             new TwigFunction('smarty_assign', [self::class, 'assign'], ['needs_context' => true]),
+            new TwigFunction('smarty_assigned', [self::class, 'assigned'], ['needs_context' => true]),
             new TwigFunction('smarty_export', [self::class, 'export']),
             new TwigFunction('smarty_import', [self::class, 'import'], ['needs_context' => true]),
             new TwigFunction('smarty_block_vars', [self::class, 'blockVars'], ['needs_context' => true]),
@@ -805,9 +814,21 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
 
     // ---- variables
 
-    public static function assign(array &$context, string $name, $value): void
+    public static function assign(array &$context, string $name, $value, ?string $self = null): void
     {
         $context[$name] = $value;
+        if ($self !== null) {
+            self::$assigned[$self][$name] = $value;
+        }
+    }
+
+    /** Twig drops the variables which were created inside of a loop. */
+    public static function assigned(array &$context, string $self, bool $inLoop = false): void
+    {
+        $context = (self::$assigned[$self] ?? []) + $context;
+        if (!$inLoop) {
+            unset(self::$assigned[$self]);
+        }
     }
 
     /** {assign scope=parent|root|global}: remember the value ... ($from: the template, null = visible on all levels) */
@@ -1032,7 +1053,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
 
     private static function timestamp($v): int
     {
-        if (empty($v)) {
+        if (empty($v) || $v === true) {
             return time();
         }
         if ($v instanceof DateTimeInterface) {
@@ -1253,14 +1274,14 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
 
     public static function htmlTable(array &$context, array $p): string
     {
-        $loop = array_values((array)($p['loop'] ?? []));
-        $cols = $p['cols'] ?? 3;
+        $loop = (array)($p['loop'] ?? []);
+        $cols = empty($p['cols']) ? 3 : $p['cols'];
         $heads = is_array($cols) ? $cols : (is_numeric($cols) ? [] : explode(',', (string)$cols));
         $n = $heads ? count($heads) : (int)$cols;
         $rows = (int)($p['rows'] ?? 3);
-        if (!isset($p['rows'])) {
+        if (empty($p['rows'])) {
             $rows = (int)ceil(count($loop) / max(1, $n));
-        } elseif (!isset($p['cols']) && ($p['inner'] ?? 'cols') !== 'rows') {
+        } elseif (empty($p['cols']) && ($p['inner'] ?? 'cols') !== 'rows') {
             $n = (int)ceil(count($loop) / max(1, $rows));
         }
         $attr = static fn ($a, int $i) => ($a = is_array($a) ? $a[$i % count($a)] : $a) ? " $a" : '';
@@ -1280,7 +1301,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             $row = ($p['vdir'] ?? 'down') === 'down' ? $r : $rows - 1 - $r;
             foreach ($order as $c) {
                 $x = ($p['inner'] ?? 'cols') === 'rows' ? $c * $rows + $row : $row * $n + $c;
-                $html .= '<td' . $attr($p['td_attr'] ?? '', $c) . '>' . ($loop[$x] ?? $p['trailpad'] ?? '&nbsp;') . "</td>\n";
+                $html .= '<td' . $attr($p['td_attr'] ?? '', $c) . '>' . ($x < count($loop) ? $loop[$x] ?? '' : $p['trailpad'] ?? '&nbsp;') . "</td>\n";
             }
             $html .= "</tr>\n";
         }

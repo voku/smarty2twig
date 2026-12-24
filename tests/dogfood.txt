@@ -812,3 +812,434 @@ y{/literal}{/strip}
  foo
 {/literal}{/if}{$s}{literal}
 x{/literal}
+---
+{substr(($s|replace:"\n":' '), $a, 120)}{$w = round(($undef|default:100) * 12 / 100)}{$w}
+---
+{$arr[max(($arr|count - 2), 0)]}{intval(($a / $b) * 100.0)}{round(($a+1)*2)}{max(($a), ($b))}
+---
+{intval((string) $a)}{strlen((string)$a)}{if in_array((string)$a,$arr) neq false}y{/if}
+---
+{(int) $fl}|{(string)$a}|{(float)$a}|{(bool)$a}|{(int)$fl + 1}|{(array)$a|@count}|{$x = (int)$fl}{$x}|{(int) "12a"}
+---
+{section closewrappers2 loop=$a + 1}x{/section}|{section i $arr}{$arr[i]}{/section}|{section name=q loop=$arr start=1}{$arr[q]}{/section}
+---
+{foreach key=k item from=$m}x{/foreach}
+---
+{literal}{{/literal}img id={$a}{literal}}{/literal}
+---
+{literal}{{/literal}img src=x.php?id={$a}&amp;s=0{literal}}{/literal} {literal}{x{/literal}{$a}{literal}}}{/literal}
+---
+{capture name='use'}{math equation="round((100*x)/(1024*1024*y))" x=$a y=$b}{/capture}{$smarty.capture.use}
+---
+{strip}<a {$a} {/strip}
+ b
+ {if $a}c{/if}
+{strip} d {/strip}
+---
+{foreach $arr as $x}{$x@index}{$x@key}{$x@iteration}{$x@value}{/foreach}
+---
+{if !empty($a)}a{/if}{if !empty ($a)}b{/if}{if ! isset($q)}c{/if}
+---
+{for $i=1 to 3}{assign "x{$i}" $i}{/for}{$x2}
+---
+{foreach key=k item from=$m}{$k}{$item}|{/foreach}
+---
+{foreach $m as $x}{$x}{/foreach}{foreach $m item=y}{$y}{/foreach}{foreach $arr y2 k2}{$k2}{$y2}{/foreach}
+---
+{foreach from=$m x}{$x}{/foreach}
+---
+{section name=i $arr}{$arr[i]}{/section}
+---
+{for $i=1 to 3}{assign "y{$i}" $i}{/for}{$y2}
+---
+{foreach $arr as $i}{assign var="y$i" value=$i}{if $i@last}{$y1}{/if}{/foreach}{$y3}{$y1}
+---
+{foreach $arr as $i}{foreach $arr as $j}{assign var="z`$i`_$j" value="$i$j"}{/foreach}{/foreach}{$z1_2}{$z3_3}
+---
+{$foo=1}{$n='foo'}{foreach $arr as $i}{assign var=$n value=$i}{/foreach}{$foo}
+---
+{foreach $m as $k => $x}{$x@value}{$x@key}{if $x@value == 'v'}y{/if}{/foreach}
+---
+{$arr[($a+1)]}{$arr[(1)]}{"{($a+1)*2}"}{"`($a+1)*2`"}
+---
+{assign var="q" value=(int)$fl}{$q}{$x=((int)$fl+1)*2}{$x}{if (int)$fl == 2 || (bool)$z}c{/if}
+---
+{assign var="t" value="{textformat}Msg{/textformat} ($s)"}{$t}
+---
+{assign var=t value="{textformat}M{/textformat} ($s) `$m.k` {$b} $arr[1] \"q\" a$b"}{$t}
+---
+{"{if $a}x $s $m.k{/if} $s"}{"{if $a}{$s}{/if}$"}
+---
+{html_select_date time="" prefix="g_" start_year="2020" end_year="2021"}|{html_select_date time=$z prefix="g_" start_year="2020" end_year="2021"}|{html_select_date time=null start_year="2020" end_year="2021"}|{html_select_date time=false start_year=2020 end_year=2021}|{html_select_date time=0 start_year=2020 end_year=2021}|{html_select_date time="0000-00-00" start_year="2020" end_year="2021"}|{html_select_date time=true start_year=2020 end_year=2021}
+---
+{html_select_time time=""}{html_select_time time=false display_seconds=false}
+---
+{html_select_date time="" start_year="2020" end_year="2021"}
+---
+{html_select_date time=null start_year="2020" end_year="2021"}
+---
+{html_select_date time=false start_year=2020 end_year=2021}
+---
+{html_select_date time=0 start_year=2020 end_year=2021}
+---
+{html_select_date time="0000-00-00" start_year="2020" end_year="2021"}
+---
+{html_select_date time=true start_year=2020 end_year=2021}
+---
+{html_select_date time="abc" start_year=2020 end_year=2021}
+---
+{html_select_date time="0" start_year=2020 end_year=2021}
+---
+{html_select_date time=" " start_year=2020 end_year=2021}
+---
+{foreach $m as $k => $v}{assign var=dv value=$k}{/foreach}[{$dv}]{foreach $m as $k => $v}{assign var=dv value="x$k"}{/foreach}[{$dv}]
+---
+{if $a}{foreach $m as $k => $v}{assign var=dv value=$k}{/foreach}[{$dv}]{else}{$dv}{/if}[{$dv}]{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}{if $a}{if $b}[{$dv}]{/if}{/if}
+---
+{if !$a}{foreach $m as $k => $v}{assign var=dv value=$k}{/foreach}[{$dv}]{/if}{if $a}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}{/if}{if $b}[{$dv}]{/if}
+---
+{urlencode ($s)}{strlen ($s)}
+---
+{if is_a($o, Ob::class)}y{/if}{Ob::class}{if $o instanceof Ob}z{/if}{\Ob::class}{if get_class($o) == Ob::class}k{/if}
+---
+{$t=$smarty.template|basename|replace:".tpl":""}{include file="c/x.tpl"}{$t}
+>>> c/x.tpl
+{$t=$smarty.template|basename|replace:".tpl":""}[{$t}]
+---
+{"mapping.0 <b>\"u00fc\"</b> \"1\" & 'x'"|capitalize}|{"[\"mapping.0 \\\"u00fc\\\"\",\"1\"]"|capitalize}|{"a1b \"b2\" it's o-neill x_y 3d 1st"|capitalize}|{"a1b \"b2\" it's o-neill x_y 3d 1st"|capitalize:true}|{"A1B MIXED ÜBER élan"|capitalize:false:true}|{"A1B MIXED ÜBER élan"|capitalize}
+---
+{if $z}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}{$dv}{else}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}[{$dv}]{/if}
+---
+{if $z}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}{$dv}{else}x{/if}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}[{$dv}]
+---
+{if $z}{if $a}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}{$dv}{else}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}[{$dv}]{/if}{else}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}[{$dv}]{/if}
+---
+{if $z}{assign var=dv value=1}{$dv}{else}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}[{$dv}]{/if}
+---
+{if $z}{assign var=dv value=1}{$dv}{/if}{foreach $m as $k => $v}{assign var=dv value="$k"}{/foreach}[{$dv}]
+---
+{include file="c/a.tpl"}
+>>> c/a.tpl
+{include file="./b.tpl"}{include file="./sub/../b.tpl"}{$d=$smarty.template|dirname}{include file="../c/b.tpl"}{$n='b'}{include file="./$n.tpl"}{include file="./{$n}.tpl"}{include file='./'|cat:$n|cat:'.tpl'}
+>>> c/b.tpl
+B
+---
+{html_table loop=[1=>'a',2=>'b',3=>'c'] cols=2 trailpad='P'}{html_table loop=$arr cols='x,y'}{html_table loop=$arr cols=['x','y']}{html_table loop=$arr cols="str"}{html_table loop=$arr cols=0}{html_table loop=$arr cols="2 <b>"}{html_table loop=$m cols=5}
+---
+{html_table loop=$arr rows=1}{html_table loop=$arr rows=2}{html_table loop=$arr rows=2 cols=1}{html_table loop=$arr cols=2 vdir="up" hdir="left"}{html_table loop=$arr cols=2 inner=rows}{html_table loop=$arr cols=null}
+---
+{$x="
+a{if $a}b{/if}
+"}[{$x}]{assign var=y value="
+{if $a}
+b
+{/if}
+"}[{$y}]
+---
+{"
+[{if $a}q{/if}]"|upper}
+---
+{$x="
+{foreach $arr as $v}
+v{$v}
+{/foreach}
+{if $a}
+b
+{else}
+c
+{/if}
+{if $z}
+b
+{else}
+c
+{/if}
+"}[{$x}]
+---
+{$x="{textformat}
+t
+ {/textformat}
+"}[{$x}]{if "{if $a}
+x{/if}" == "
+x"}y{/if}
+---
+{strip}
+	a
+{/strip}{* c *}
+
+{foreach $arr as $v}
+{strip}{* DO NOT ident this *}
+		{assign var='comma' value='n'}
+		{$v}
+{/strip}{* c *}
+
+{/foreach}
+---
+{strip}
+	a
+{/strip}{* c *}
+
+b
+---
+{strip}
+	a
+{/strip}
+
+b
+---
+{foreach $arr as $v}
+{strip}{* c *}
+		{$v}
+{/strip}
+{/foreach}
+---
+{foreach $arr as $v}
+{strip}{* c *}
+		{$v}
+{/strip}{* c *}
+
+{/foreach}
+---
+a{* c *}
+
+b
+{* c *}
+c
+{foreach $arr as $v}
+{$v}{* c *}
+
+{/foreach}
+---
+{if $a}
+{strip}{* c *}
+		{assign var='comma' value='n'}
+x{/strip}{/if}
+---
+{strip}
+	{if $a}
+		{$b}
+	{/if}
+{/strip}{* c *}
+
+{foreach $arr as $v}
+{strip}{* DO NOT ident this *}
+		{$v}
+	{/strip}{* c *}
+
+{/foreach}
+---
+{strip}
+	{if $a}
+		{$b}
+	{/if}
+{/strip}{* c *}
+
+d
+---
+{strip}
+	{if $a}
+		b
+	{/if}
+{/strip}
+
+d
+---
+{strip}
+	{if $a}
+		b
+	{/if}{/strip}
+
+d
+---
+{strip}
+	{if $a}
+		b
+	{/if}
+	{/strip}{* c *}
+
+d
+---
+{if $a}b{/if}{* c *}
+
+d
+---
+{if $a}b{/if}{* c *}{* e *}
+
+d
+---
+{strip}{if $a}b{/if}{/strip}{* c *}
+
+d
+---
+{strip}{if $a}b{/if}{/strip}{* c *}
+d
+---
+{strip}{$a}{/strip}{* c *}
+
+d
+---
+{strip}{$a}b{/strip}{* c *}
+
+d
+---
+{if $a}b{/if}{strip}{/strip}
+
+d
+---
+{strip}{if $a}b{/if}{/strip}{* c *}{* c *}
+
+
+d
+---
+{strip}
+{* $Id$ *}
+	{**** Display ***}
+	{if $a}
+		{$b}
+	{/if}
+{/strip}
+---
+{strip}
+{* $Id$ *}
+	{if $a}
+		{$b}
+	{/if}
+{/strip}
+---
+{strip}
+{* $Id$ *}
+	{* Id *}
+	{$b}
+	{* Id *}
+	{* Id *}
+	{$b}
+{/strip}
+---
+{strip}
+	{* Id *}
+	{* Id *}
+	b
+{/strip}
+---
+x {strip}
+{* Id *}
+	{* Id *}
+	{* Id *}
+	b{/strip}
+---
+{strip}
+{if $a}{* Id *}
+	{* Id *}
+	b{/if}{/strip}
+---
+{strip}
+<b>
+{* Id *}
+	{* Id *}
+	b
+{/strip}
+---
+{foreach $arr as $v}{cycle values="odd-row,even-row"}{/foreach}{foreach $arr as $v}{cycle values="odd-row,even-row"}{/foreach}
+---
+{foreach $arr as $v}{if $v>0}{cycle values="odd-row,even-row"}{/if}{/foreach}{cycle values="odd-row,even-row"}{cycle values="x,y"}{cycle values="odd-row,even-row"}
+---
+{$x=["<a href=\"{$html}\">", "$html", "`$html`x", "a{$html|upper}"]}{foreach $x as $y}{$y nofilter}|{/foreach}{textformat indent=1 wrap="{$html}"}x{/textformat}{$t="<i>{$html}</i>"}{$t nofilter}
+---
+{$d|date_format:"%d<br>%m"}{$d|date_format:$html}{1.5|number_format:2:$html:","}{$smarty.now|date_format:"<b>"}{$d|date_format:"%Y"}
+---
+{$x="a{$html|upper}"}{$x nofilter}
+---
+{$x="{$html|upper}"}{$x nofilter}
+---
+{$x="a{$html|default:'x'}"}{$x nofilter}
+---
+{$x="a{$m.k}{$o->hi('<')}{$arr[0]}{$html nofilter}"}{$x nofilter}
+---
+{$x="a`$html|upper`"}{$x nofilter}
+---
+{$x="{$html|upper} {if $a}{$html}{/if}"}{$x nofilter}
+---
+{$x='a'|cat:{$html}}{$x nofilter}
+---
+{$x={$html}}{$x nofilter}
+---
+{$x=[{$html},{$m.k}]}{$x[0] nofilter}
+---
+{textformat wrap={$html}}{/textformat}{$x={$html|upper}}{$x nofilter}
+---
+{$x={$html nofilter}}{$x nofilter}
+---
+{if {$html} == '<b>&"\'</b>'}same{else}escaped{/if}
+---
+{$x={counter start=5}}{$x nofilter}{$x="{math equation='1+2'}{$html}"}{$x nofilter}
+---
+{$x="a{'<b>'}b{"<i>$html"}"}{$x nofilter}
+---
+{assign var=x value={$html}}{$x nofilter}{assign var=x value="<{$html|trim}"}{$x nofilter}{$x}
+---
+{$html|escape:'url'}
+---
+{$x="{$html|upper|escape:'url'}"}{$x nofilter}{$x="{$html|escape|upper}"}{$x nofilter}
+---
+{$x="{$html|nl2br}{$html|escape:'quotes'}"}{$x nofilter}
+---
+{if "{$html|upper}" == 'X'}a{/if}{if {$html|count_characters} > 5}long{/if}{for $i=1 to {$a|default:2}}{$i}{/for}
+---
+{foreach $m as $k => $v}{assign var="t_{$k|upper}" value=$v}{/foreach}{$t_K}
+---
+{$x["a{$k|lower}"]=1}{$x|json_encode nofilter}{$m["{$k|lower}"]}
+---
+{html_options options=["a"=>"{$html|upper}"]}{$x="{$html|escape:'javascript'}"}{$x nofilter}{$x="{$html|strip_tags}"}{$x nofilter}
+---
+{if $a}{$x=['a'=>$html]}{/if}{include file="c/i.tpl" p=$html}{include file="c/i.tpl" p="{$html}"}{include file="c/i.tpl" p={$html}}
+>>> c/i.tpl
+[{$p}]
+---
+{function f x=1}<{$x}>{/function}{f x=$html}{call f x={$html|upper}}{f x="{$html|upper}"}
+---
+{include file="c/i.tpl" assign=y p=$html}{$y}{capture name=q}{$html}{/capture}{$smarty.capture.q}
+>>> c/i.tpl
+[{$p}]
+---
+{counter|cat:'<b>' start=5}{counter|upper}
+---
+{$x="{if $a}{$o->hi('<')}{$m.k}{$o->name}{$arr[0]}{/if}"}{$x nofilter}{$x="{if $a}{$o->hi('<')|upper}{$html|upper}{/if}"}{$x nofilter}
+---
+{urlencode($s)}{strlen ($s)}{if $smarty.template == "case.tpl"}y{/if}{$smarty.template|basename:".tpl"}{$smarty.template|replace:".tpl":""}{$smarty.template|regex_replace:"/\.tpl$/":""}{if in_array($smarty.template, ["case.tpl"])}in{/if}
+---
+{include file="c/`$smarty.template|basename|replace:".tpl":""`X.tpl"}{$t=$smarty.template|basename|replace:".tpl":""}{include file="c/{$t}X.tpl"}
+>>> c/caseX.tpl
+x
+---
+{textformat}a
+ b{/textformat}{"x
+ y"|upper}
+{$x="l1
+l2"}{$x|escape:"quotes"}
+---
+{$x="a{$a+1}{$o->hi('<')}"}{$x nofilter}{$x="{$a|default:'<b>'}{$html|count_words}"}{$x nofilter}
+---
+{include file="c/i.tpl"}{include file="c/i.tpl"}{$smarty.capture.once}
+>>> c/i.tpl
+{if !$smarty.capture.once}{capture name="once"}1{/capture}[first{$a}]{/if}
+---
+{capture name=t}T{$a}{/capture}{include file="c/i.tpl"}{$smarty.capture.u}{$smarty.capture.none|default:'-'}
+>>> c/i.tpl
+({$smarty.capture.t}){capture name=u}U{/capture}
+---
+{foreach $arr as $x}{include file="c/i.tpl"}{/foreach}{if isset($smarty.capture.once)}y{/if}{if empty($smarty.capture.nope)}n{/if}
+>>> c/i.tpl
+{if empty($smarty.capture.once)}{capture name="once"}1{/capture}<i>{else}<j>{/if}
+---
+{function f}{$smarty.capture.q}{/function}{capture name=q}Q<b>{/capture}{f}{foreach $arr as $x}{capture name=q append=l}{$x}{/capture}{/foreach}{$smarty.capture.q}{$l|json_encode}
+---
+{include file="c/i.tpl"}{include file="c/o.tpl"}{include file="c/o.tpl"}
+>>> c/i.tpl
+({include file="c/o.tpl"})
+>>> c/o.tpl
+{if !$smarty.capture.once}{capture name="once"}1{/capture}[first{$a}]{/if}
+---
+{foreach $arr as $x}{include file="c/i.tpl"}{/foreach}{include file="c/o.tpl"}
+>>> c/i.tpl
+({include file="c/o.tpl"})
+>>> c/o.tpl
+{if empty($smarty.capture.once)}{capture "once"}1{/capture}[first{$a}]{/if}

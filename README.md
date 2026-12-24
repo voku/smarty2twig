@@ -43,7 +43,8 @@ warnings, plugins which could not be found.
 - `off` (default): Twig runs without autoescaping, exactly like Smarty. Safe for the migration, but XSS holes stay XSS holes.
 - `raw`: for a Twig with autoescaping (Symfony). Values which were not escaped get a visible `|raw`: grep for it and clean up.
 - `html`: the project already uses `$smarty->escape_html = true` (detected). Values which are explicitly escaped as well,
-  `{$x|escape}`, are escaped once instead of twice.
+  `{$x|escape}`, are escaped once instead of twice. Smarty also escapes tags inside of other tags (`{foo a={$x}}`,
+  `"a{$x|upper}"`, but not `"a{$x}"`): that's the `|e` in the converted code.
 
 ## Using the templates with your own Twig / Symfony
 
@@ -63,6 +64,8 @@ Convert with `--no-php --autoescape=raw --ext=.html.twig` and copy `runtime/Smar
 
 ## Known differences
 
+- `$smarty.template` is `foo.twig` now, and its name without the directory (like in Smarty 3+).
+- `'a'|cat:$x+1|cat:'b'|cat:'c'` contains the "b", like in Smarty 2. Smarty 3-5 drop it (only the last `|cat` after a sum counts).
 - `{foreach}` over a string/number: Smarty runs once, Twig doesn't run at all.
 - `{math}` with an empty or non-numeric value: Smarty prints nothing, Twig calculates with 0 or throws a TypeError.
 - `|date_format` with month/day names is always english, `setlocale()` is ignored (warning).
@@ -81,6 +84,11 @@ php tests/run.php    # snippets: real Smarty 4 vs. converted Twig (tests/cases.p
 php tests/e2e.php    # two demo projects: run, convert, run again, compare
 php tests/cli.php    # command line options
 ```
+
+`verify.php` does the same with the templates of a whole project. `--show=20` shows more differences, `--autoescape=raw` and
+`--autoescape=html` check these modes, `--tpl-ext=.tpl.html` is for other file names. The data is made up, so some templates can't
+be rendered ("skipped"), and not every difference is a bug. The converter was checked this way with more than 20 open source projects,
+e.g. CiviCRM, SuiteCRM, vtiger, YetiForce, Tiki, JTL-Shop, thirty bees, TestLink, Centreon and Piwigo.
 
 Smarty 4 is the reference. Smarty 2/3 syntax is supported but was not compared with those versions. Smarty 5 was tested with
 one application: [postfixadmin](https://github.com/postfixadmin/postfixadmin), before and after the conversion, page by page.
