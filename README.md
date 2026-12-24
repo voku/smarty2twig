@@ -44,7 +44,7 @@ warnings, plugins which could not be found.
 options, fix the findings, convert, compare. For Claude Code copy the directory into your skills, for other agents just hand over the file:
 
 ```bash
-cp -r skills/smarty2twig ~/.claude/skills/
+mkdir -p ~/.claude/skills && cp -r skills/smarty2twig ~/.claude/skills/
 ```
 
 > Migrate this project from Smarty to Twig, follow https://github.com/voku/smarty2twig/blob/main/skills/smarty2twig/SKILL.md
