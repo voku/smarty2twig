@@ -38,6 +38,17 @@ Without the second path the project is converted **in place** (commit first!). `
 Everything which needs your attention is in `smarty2twig-report.md` with file and line: TODOs (exit code 1),
 warnings, plugins which could not be found.
 
+## Let a coding agent do it
+
+[`skills/smarty2twig/SKILL.md`](skills/smarty2twig/SKILL.md) tells a coding agent how to run the whole migration: save the old pages, choose the
+options, fix the findings, convert, compare. For Claude Code copy the directory into your skills, for other agents just hand over the file:
+
+```bash
+cp -r skills/smarty2twig ~/.claude/skills/
+```
+
+> Migrate this project from Smarty to Twig, follow https://github.com/voku/smarty2twig/blob/main/skills/smarty2twig/SKILL.md
+
 ## Autoescaping
 
 - `off` (default): Twig runs without autoescaping, exactly like Smarty. Safe for the migration, but XSS holes stay XSS holes.
@@ -68,6 +79,7 @@ Convert with `--no-php --autoescape=raw --ext=.html.twig` and copy `runtime/Smar
 - `'a'|cat:$x+1|cat:'b'|cat:'c'` contains the "b", like in Smarty 2. Smarty 3-5 drop it (only the last `|cat` after a sum counts).
 - `{foreach}` over a string/number: Smarty runs once, Twig doesn't run at all.
 - `{math}` with an empty or non-numeric value: Smarty prints nothing, Twig calculates with 0 or throws a TypeError.
+- `|date_format:"%e"` isn't padded with a space: "1. May" instead of " 1. May".
 - `|date_format` with month/day names is always english, `setlocale()` is ignored (warning).
 - Smarty 5 with `$escape_html`: `{$x|escape nofilter}` and `{$x|escape|raw}` print `$x` without any escaping (!), Twig escapes it.
 - `|escape:'javascript'` and `htmlall` use Twig's escaper: other characters, same meaning.
