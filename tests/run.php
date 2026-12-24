@@ -63,6 +63,7 @@ $setup = static function ($s) use ($tmp, $filter): void {
         'a' => 1, 'b' => 2, 'f' => false, 'e' => '', 'z' => 0, 'zs' => '0', 'n' => null, 'k' => 'k', 'arr' => [1, 2, 3], 'none' => [], 'm' => ['k' => 'v', 'n' => ['q' => 'Q']], 'str' => 'foo bar', 'o' => $o, 'prop' => 'name',
         'dyn_k' => 'dynamic', 'ptr' => 'str', 'in' => 'IN', 'is' => 'IS', 'not' => 'NOT', 'loop' => 'LOOP', 'null' => 'NULLVAR', 'html' => "<b class=\"x\">ü & 'q'</b>/a.b@c", 'pi' => 3.14159, 'date' => '2021-03-04 05:06:07', 'ts' => 1600000000, 'fmt' => '%Y/%m',
         'text' => "line one\nline  two\n\n three", 'long' => 'The quick brown fox jumps over the lazy dog. Does it really jump? Yes, it does! And then it goes on and on and on.', 'rows' => [['t' => 'A', 'c' => ['x', 'y']], ['t' => 'B', 'c' => ['z']]],
+        't' => true, 'empty' => [], 's' => 'str', // tests/dogfood.txt
         'i' => 'I', 'name' => 'foo', 'file' => 'inc.tpl', 'sum' => 0, 'tree' => [['t' => 'one', 'sub' => [['t' => 'one.one', 'sub' => []]]], ['t' => 'two', 'sub' => null]],
         'opts' => [1 => 'one', 2 => 'two <&>'], 'names' => ['n1', 'n2', 'n3'], 'groups' => ['G1' => ['a1' => 'A1'], 'G2' => ['b1' => 'B1', 'b2' => 'B2'], 'x' => 'X'],
     ]);
@@ -96,17 +97,27 @@ $setup = static function ($s) use ($tmp, $filter): void {
 
 $_GET['foo'] = 'GET';
 $fail = 0;
-$cases = require __DIR__ . '/cases.php';
-foreach ($cases as $i => $case) {
+$cases = array_map(static fn ($case) => [$case, $aux, 'off'], require __DIR__ . '/cases.php');
+// found by converting real projects: separated by "---", ">>> name.tpl" starts another file, every case runs without and with $escape_html
+foreach (preg_split('~^---\n~m', file_get_contents(__DIR__ . '/dogfood.txt')) as $i => $case) {
+    $parts = preg_split('~\n>>> (\S+)\n~', rtrim($case, "\n"), -1, PREG_SPLIT_DELIM_CAPTURE);
+    $files = ['case.php' => $aux['case.php']];
+    for ($j = 1; isset($parts[$j]); $j += 2) {
+        $files[$parts[$j]] = $parts[$j + 1];
+    }
+    foreach (['off', 'html'] as $mode) {
+        $cases["d$i-$mode"] = [$parts[0], $files, $mode];
+    }
+}
+foreach ($cases as $i => [$case, $files, $mode]) {
     if ($filter !== null && !str_contains($case, $filter) && $filter !== "#$i") {
         continue;
     }
     $dir = "$tmp/$i";
-    foreach ($aux + ['t/case.tpl' => ''] as $f => $c) {
+    foreach ($files + ['case.tpl' => $case] as $f => $c) {
         is_dir(dirname("$dir/t/$f")) || mkdir(dirname("$dir/t/$f"), 0777, true);
         file_put_contents("$dir/t/$f", $c);
     }
-    file_put_contents("$dir/t/case.tpl", $case);
     file_put_contents("$dir/app.conf", $conf);
     mkdir("$dir/c");
     mkdir("$dir/twig");
@@ -114,6 +125,7 @@ foreach ($cases as $i => $case) {
     try {
         $s = new Smarty();
         $s->setTemplateDir("$dir/t")->setCompileDir("$dir/c")->setConfigDir($dir);
+        $s->setEscapeHtml($mode === 'html');
         $setup($s);
         $expected = $s->fetch('case.tpl');
     } catch (Throwable $e) {
@@ -121,7 +133,7 @@ foreach ($cases as $i => $case) {
     }
     try {
         $p = new Project("$dir/t");
-        $p->scan();
+        $p->scan([], ['autoescape' => $mode]);
         $p->convert();
         foreach ($p->output as $f => $c) {
             is_dir(dirname("$dir/twig/$f")) || mkdir(dirname("$dir/twig/$f"), 0777, true);
@@ -130,6 +142,7 @@ foreach ($cases as $i => $case) {
         $twigCode = $p->output['case.twig'];
         $s = new SmartyTwig();
         $s->setTemplateDir("$dir/twig")->setCompileDir("$dir/c")->setConfigDir($dir);
+        $s->escape_html = $mode === 'html';
         $setup($s);
         $actual = $s->fetch('case.tpl');
     } catch (Throwable $e) {

@@ -63,20 +63,24 @@ Convert with `--no-php --autoescape=raw --ext=.html.twig` and copy `runtime/Smar
 
 ## Known differences
 
-- `{foreach}` over a string/number: Smarty runs once, Twig doesn't run at all. Loop variables are gone after the loop (warning).
+- `{foreach}` over a string/number: Smarty runs once, Twig doesn't run at all.
 - `{math}` with an empty or non-numeric value: Smarty prints nothing, Twig calculates with 0 or throws a TypeError.
 - `|date_format` with month/day names is always english, `setlocale()` is ignored (warning).
+- Smarty 5 with `$escape_html`: `{$x|escape nofilter}` and `{$x|escape|raw}` print `$x` without any escaping (!), Twig escapes it.
 - `|escape:'javascript'` and `htmlall` use Twig's escaper: other characters, same meaning.
-- `|strlen` counts characters, not bytes.
-- Whitespace can differ next to `{strip}`, comments and at the start of a file.
+- `|date_format` with a value that isn't a date: Smarty prints the current date, Twig throws an exception.
+- `|strlen` counts characters, not bytes; `{$string[0]}`, a character of a string, is empty in Twig.
+- `{block append}` / `{block prepend}` over several levels of `{extends}`: Twig replaces what Smarty would keep (warning).
+- Whitespace can differ in rare cases, e.g. a `{strip}` which starts and ends in different blocks.
 - Magic `__get()` without `__isset()`: Twig treats the property as missing.
 
 ## Tests
 
 ```bash
-php tests/run.php    # snippets: real Smarty 4 vs. converted Twig
+php tests/run.php    # snippets: real Smarty 4 vs. converted Twig (tests/cases.php, tests/dogfood.txt: bugs found in real projects)
 php tests/e2e.php    # two demo projects: run, convert, run again, compare
 php tests/cli.php    # command line options
 ```
 
-Smarty 4 is the reference. Smarty 2/3 syntax is supported but was not compared with those versions, neither was Smarty 5.
+Smarty 4 is the reference. Smarty 2/3 syntax is supported but was not compared with those versions. Smarty 5 was tested with
+one application: [postfixadmin](https://github.com/postfixadmin/postfixadmin), before and after the conversion, page by page.

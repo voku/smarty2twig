@@ -240,6 +240,9 @@ function report(Project $p, array $phpChanges, ?array $linted, bool $noPhp): str
     $md = "# smarty2twig report\n\n" . count($p->templates) . ' Smarty templates, ' . ($linted ? "$linted[0] of $linted[1] Twig templates compile" : 'not linted') . ".\n\n"
         . '- template directories: ' . implode(', ', array_map(static fn ($r) => '`' . ($r ?: '.') . '`', $p->roots)) . "\n"
         . "- delimiters: `$p->left` `$p->right`, autoescape: `$p->autoescape`\n";
+    if ($p->fileDelimiters) {
+        $md .= '- other delimiters (' . implode(', ', array_unique(array_map(static fn ($d) => "`$d[0]` `$d[1]`", $p->fileDelimiters))) . ') in: ' . implode(', ', array_map(static fn ($f) => "`$f`", array_keys($p->fileDelimiters))) . "\n";
+    }
     foreach ($p->plugins as $type => $list) {
         if ($list) {
             $md .= "- own $type plugins: " . implode(', ', array_map(static fn ($n) => "`$n`", array_keys($list))) . "\n";

@@ -38,11 +38,23 @@ final class Mock implements ArrayAccess, IteratorAggregate, Countable, JsonSeria
         if ($name === 'count') {
             return $h % 7;
         }
+        if (isset(self::$use['math'][$name])) { // {math} prints nothing for an empty value, see README
+            return 1 + $h % 7;
+        }
         if (isset(self::$use['number'][$name])) {
             return $pick < 10 ? null : $h % 7;
         }
         if (isset(self::$use['options'][$name])) { // {html_options} casts to array
             return $pick < 10 ? [] : array_combine(range(1, 1 + $h % 3), array_map(static fn ($i) => "$name $i <&>", range(1, 1 + $h % 3)));
+        }
+        if (isset(self::$use['append'][$name]) && $path === $name) { // Smarty casts objects to arrays, that's a mess
+            return $pick < 50 ? null : ['a', 'b'];
+        }
+        if (isset(self::$use['date'][$name])) {
+            return $pick < 20 ? null : 1500000000 + $h % 100000000;
+        }
+        if (isset(self::$use['array'][$name])) {
+            return $deep || $pick < 12 ? null : array_map(static fn ($i) => new self("$path[$i]"), $pick < 24 ? [] : range(0, $h % 3));
         }
         if (isset(self::$use['list'][$name]) || isset(self::$use['container'][$name])) {
             return $deep || $pick < 12 ? null : ($pick < 24 && !isset(self::$use['container'][$name]) ? [] : new self($path));
@@ -134,6 +146,8 @@ $p = new Project(realpath($args[0]));
 $p->roots = $opt['templates'] !== null ? explode(',', $opt['templates']) : [];
 $p->scan($opt['skip'] !== null ? explode(',', $opt['skip']) : [], $opt['autoescape'] !== null ? ['autoescape' => $opt['autoescape']] : []);
 $p->exactEscape = true;
+$p->smarty5 = false; // it's compared with Smarty 4
+$p->plugins = array_map(static fn ($list) => array_map(static fn () => __FILE__, $list), $p->plugins); // they are mocked, not loaded from the plugin files
 $p->convert();
 $tmp = sys_get_temp_dir() . '/smarty2twig-verify-' . getmypid();
 $main = getmypid();
@@ -161,15 +175,19 @@ $path = '\$((?:\w|\.|->|\[[^\]]*\])+)';
 $last("~(?:from=|foreach\s+)[\"']?$path~", 'list');
 $last("~$path(?=\s*\|@?count\b)~", 'list');
 $last("~\bcount\(\s*$path~", 'list');
-$last("~$path(?=\.\w|->|\[)~", 'container');
-preg_match_all('~(?:\$|\.|->)(\w+)(?=\.\w|->\w|\[)~', $all, $m);
+$last("~$path(?=\.[\w\$]|->|\[)~", 'container');
+preg_match_all('~(?:\$|\.|->)(\w+)(?=\.[\w\$]|->\w|\[)~', $all, $m);
 Mock::$use['container'] = array_fill_keys($m[1], true) + (Mock::$use['container'] ?? []);
 $last("~$path\s*(?:[-+*/%]|(?:<|>|<=|>=|lt|gt|gte|lte)\s)\s*[\d\$(]~", 'number');
 $last("~[\d)\w]\s*[-+*/%]\s*$path~", 'number');
 $last("~(?:[<>]=?|\b[lg]te?)\s+$path~", 'number');
 preg_match_all('~\bmath\b[^}]*~', $all, $m);
 preg_match_all('~=\s*["\']?\$[\w.>\[-]*?(\w+)(?=[\s"\'\]]|$)~', implode("\n", $m[0]), $m);
-Mock::$use['number'] = array_fill_keys($m[1], true) + (Mock::$use['number'] ?? []);
+Mock::$use['math'] = array_fill_keys($m[1], true);
+$last("~\bsection\b[^}]*?\bloop=[\"']?$path~", 'array'); // {section} doesn't know objects
+$last('~\b(?:append\s+(?:[^}]*?\bvar=)?|append=)["\']?\$?(\w+)~', 'append');
+$last('~\{\s*\$(\w+)(?:\[[^\]=]*\]|\.\w+)+\s*=(?!=)~', 'append'); // {$x[] = 1}
+$last("~$path\s*\|@?date_format~", 'date');
 $last("~(?:options|output|values)=\s*[\"']?$path~", 'options');
 preg_match_all("~(\w+)\s*=\s*[\"']?$path~", $all, $m, PREG_SET_ORDER); // {include file="x" items=$foo.bar}: "bar" is used like "items"
 for ($i = 0; $i < 3; ++$i) {
@@ -191,13 +209,19 @@ $vars = array_diff(array_unique($m[1]), ['smarty', 'this']);
 
 preg_match_all('~\$smarty\.const\.(\w+)~', $all, $m);
 $consts = $m[1];
-preg_match_all('~(?<![\w$.\'"/>-])([A-Z][A-Z0-9]*_[A-Z0-9_]+)(?![\w\'"/:(=-])~', $all, $m);
+preg_match_all('~(?<![\w$.>/-])([A-Z][A-Z0-9_]{2,})(?![\w(/-])~', $all, $m);
+$consts = array_merge($consts, array_filter(array_unique($m[1]), $p->isConstant(...)));
+preg_match_all('~(?<![\w$.\'"/>=-])([A-Z][A-Z0-9]*_[A-Z0-9_]+)(?![\w\'"/:(=-])~', $all, $m);
 foreach (array_unique(array_merge($consts, $m[1])) as $c) {
     defined($c) || define($c, "const $c");
 }
 preg_match_all('~(?<![\w\\\\])([A-Z]\w*)::(\w+)?~', $all, $m);
 foreach (array_unique($m[1]) as $c) {
     class_exists($c) || eval("class $c { static function __callStatic(\$n, \$a) { return Mock::mockValue('$c.' . \$n); } }");
+}
+preg_match_all('~\binsert\b[^}]*?\bname=["\']?(\w+)~', $all, $m);
+foreach (array_unique($m[1]) as $n) {
+    function_exists("insert_$n") || eval("function insert_$n(\$a) { return '{insert $n' . \$GLOBALS['json'](\$a) . '}'; }");
 }
 $plugins = ['function' => [], 'block' => [], 'modifier' => []];
 foreach ($plugins as $type => $_) {
@@ -210,7 +234,7 @@ foreach (array_unique(array_merge(array_keys($p->unknown['PHP function'] ?? []),
 
 $json = static function (array $a): string { // "`$foo`" is always a string in Smarty, the converter omits the quotes
     array_walk_recursive($a, static function (&$v) {
-        $v = is_scalar($v) || $v === null ? (string)$v : $v;
+        $v = is_scalar($v) || $v === null || $v instanceof Mock ? (string)$v : $v;
     });
 
     return json_encode($a);
@@ -226,6 +250,23 @@ $setup = static function (Smarty|SmartyTwig $s) use ($plugins, $p, $json): void 
 
             return "{{$n}" . $json($params) . '}';
         });
+    }
+    $compiler = array_filter(array_keys($p->plugins['compiler'] ?? []), static fn ($n) => $n !== 'continue' && !str_ends_with($n, 'close') && !isset($p->plugins['compiler'][$n . 'close']) && !in_array($n, $plugins['block'], true));
+    foreach ($compiler as $n) { // the PHP code of the parameters in Smarty, the values in Twig
+        $call = static function (array $params) use ($n, $json) {
+            $out = [];
+            foreach ($params as $k => $v) {
+                is_int($k) && is_string($v) && preg_match('~^[a-z]\w*$~i', $v) ? $out[$v] = true : $out[$k] = $v;
+            }
+
+            return "{{$n}" . $json($out) . '}';
+        };
+        $GLOBALS['compiler'][$n] = $call;
+        if ($s instanceof SmartyTwig) {
+            $s->registerPlugin('function', $n, $call);
+        } else {
+            $s->registerPlugin('compiler', $n, static fn ($params) => "<?php echo \$GLOBALS['compiler']['$n']([" . implode(', ', array_map(static fn ($k, $v) => var_export($k, true) . " => $v", array_keys($params), $params)) . ']); ?>');
+        }
     }
     foreach ($plugins['modifier'] as $n) {
         $s->registerPlugin('modifier', $n, function_exists($n) ? $n : static fn (...$a) => is_string($a[0]) && preg_match('~^[\w./-]+\.(tpl|twig)$~', $a[0]) ? $a[0] : $n . $json($a));
@@ -244,6 +285,10 @@ $setup = static function (Smarty|SmartyTwig $s) use ($plugins, $p, $json): void 
 };
 
 // ---- run
+
+require_once __DIR__ . '/vendor/smarty/smarty/libs/plugins/function.cycle.php';
+preg_match_all('~\bcycle\b[^}]*?\bname=["\']?([\w-]+)~', $all, $m);
+$cycles = array_unique(['default', ...$m[1]]);
 
 /** the directory of the template first, themes tend to have the same file names */
 $rootOf = static function (string $file) use ($p): string {
@@ -287,15 +332,20 @@ foreach ($files as $i => $file) {
                 $data = array_filter($data, static fn ($v) => $v !== null);
                 try {
                     $s = new $class();
-                    $s->setTemplateDir($dirs($kind, $root))->setCompileDir("$tmp/cache/$kind-$i")->setConfigDir($p->dir);
+                    $s->setTemplateDir($dirs($kind, $root))->setCompileDir("$tmp/cache/$kind-$i")->setCacheDir("$tmp/cache/$kind-$i")->setConfigDir($p->dir);
                     if ($kind === 'smarty') {
-                        $s->setLeftDelimiter($p->left);
-                        $s->setRightDelimiter($p->right);
+                        [$l, $r] = $p->delimiters($file);
+                        $s->setLeftDelimiter($l);
+                        $s->setRightDelimiter($r);
                         $s->setAutoLiteral($p->autoLiteral);
                         $s->muteUndefinedOrNullWarnings();
                     }
                     $setup($s);
                     $s->assign($data);
+                    foreach ($cycles as $n) { // the state of {cycle} is static in Smarty, it survives the previous rendering
+                        $reset = ['name' => $n, 'values' => [$seed, uniqid()], 'print' => false, 'advance' => false];
+                        $kind === 'smarty' ? smarty_function_cycle($reset, $s) : SmartyTwigExtension::cycle($data, $reset);
+                    }
                     $level = ob_get_level();
                     // the number of empty lines at the start of a file depends on the plugins which Smarty has to load
                     $html[$kind] = ltrim($s->fetch($name), "\r\n");
@@ -315,7 +365,7 @@ foreach ($files as $i => $file) {
             }
             if ($p->autoescape === 'html') { // $escape_html + |escape = escaped twice in Smarty 3 & 4
                 foreach ($html as $k => $v) {
-                    for ($i = 0; is_string($v) && $i < 3; ++$i) {
+                    for ($n = 0; is_string($v) && $n < 3; ++$n) {
                         $v = preg_replace('~&amp;(amp|lt|gt|quot|#039|uuml);~', '&$1;', $v);
                     }
                     $html[$k] = is_string($v) ? str_replace('&lt;br /&gt;', '<br />', $v) : $v;

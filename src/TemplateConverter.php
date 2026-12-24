@@ -23,6 +23,8 @@ final class TemplateConverter
     private const TWIG_FILTERS = ['abs', 'batch', 'capitalize', 'column', 'convert_encoding', 'data_uri', 'date', 'date_modify', 'default', 'e', 'escape', 'filter', 'find', 'first', 'format', 'invoke', 'join',
         'json_encode', 'keys', 'last', 'length', 'lower', 'map', 'merge', 'nl2br', 'number_format', 'raw', 'reduce', 'replace', 'reverse', 'round', 'shuffle', 'slice', 'sort', 'spaceless', 'split', 'striptags', 'title', 'trim', 'upper', 'url_encode'];
     private const RESERVED = ['and', 'or', 'xor', 'not', 'in', 'is', 'matches', 'starts', 'ends', 'has', 'true', 'false', 'null', 'none', 'TRUE', 'FALSE', 'NULL', 'NONE', '_self', '_context', '_charset', 'if'];
+    /** a plugin with the same name has no chance */
+    private const BUILT_IN = ['append', 'assign', 'block', 'break', 'call', 'capture', 'config_load', 'continue', 'debug', 'else', 'eval', 'extends', 'for', 'foreach', 'foreachelse', 'forelse', 'function', 'include', 'ldelim', 'nocache', 'rdelim', 'section', 'sectionelse', 'strip'];
     private const RUNTIME_FUNCTIONS = ['counter', 'html_options', 'html_radios', 'html_checkboxes', 'html_image', 'html_table', 'html_select_date', 'html_select_time', 'mailto', 'math', 'fetch'];
     private const RUNTIME_FILTERS = ['truncate', 'regex_replace', 'spacify', 'strip', 'strip_tags', 'indent', 'wordwrap', 'mb_wordwrap', 'count_characters', 'count_words', 'count_sentences', 'count_paragraphs', 'unescape', 'from_charset', 'to_charset', 'debug_print_var'];
     private const STRFTIME = ['a' => 'D', 'A' => 'l', 'd' => 'd', 'e' => 'j', 'u' => 'N', 'w' => 'w', 'V' => 'W', 'b' => 'M', 'h' => 'M', 'B' => 'F', 'm' => 'm', 'G' => 'o', 'y' => 'y', 'Y' => 'Y', 'H' => 'H', 'k' => 'G', 'I' => 'h', 'l' => 'g',
@@ -55,8 +57,18 @@ final class TemplateConverter
     private int $pos = 0;
     private int $end = 0;
     private int $strip = 0;
+    /** inside of a {strip} for Twig, but not for Smarty */
+    private bool $stripEnded = false;
     private int $counter = 0;
     private bool $isChild = false;
+    private bool $isCondition = false;
+    private bool $isRaw = false;
+    private bool $keepEscape = false;
+    private bool $inString = false;
+    /** the last tag was an inlined {include file='string:...'} */
+    private bool $eatsNewline = false;
+    /** @var array<string, true> variables which are (sometimes) something else than an array */
+    private array $notArray = [];
 
     public function __construct(private Project $project, private string $file, private SmartyScanner $scan)
     {
@@ -64,10 +76,26 @@ final class TemplateConverter
 
     public function convert(string $src): string
     {
-        $code = $this->render($this->uniqueBlocks($this->items($src)), true);
+        // the PHP tag in front of the compiled template eats the first newline, unless there is code which loads something
+        $isEaten = !str_contains($src, $this->scan->l . 'block') && !$this->loadsPlugins($src);
+        $code = $this->render($this->uniqueBlocks($this->items($src)), $isEaten);
 
-        // the PHP tag in front of the compiled template eats the first newline
-        return str_contains($src, $this->scan->l . 'block') ? $code : preg_replace('~^\r?\n~', '', $code);
+        return $isEaten ? preg_replace('~^\r?\n~', '', $code) : $code;
+    }
+
+    private function loadsPlugins(string $src): bool
+    {
+        $names = ['modifier' => ['capitalize', 'count', 'date_format', 'debug_print_var', 'explode', 'implode', 'mb_wordwrap', 'number_format', 'regex_replace', 'replace', 'spacify', 'truncate', 'wordwrap'],
+            'function' => ['counter', 'cycle', 'fetch', 'html_checkboxes', 'html_image', 'html_options', 'html_radios', 'html_select_date', 'html_select_time', 'html_table', 'mailto', 'math', 'textformat']];
+        foreach (['modifier' => 'modifier', 'function' => 'function', 'block' => 'function'] as $type => $k) {
+            $own = $this->project->plugins[$type] ?? [];
+            $names[$k] = array_diff($names[$k], array_keys($own));
+            foreach ($own as $name => $file) {
+                basename($file) === "$type.$name.php" && $names[$k][] = $name;
+            }
+        }
+
+        return (bool)preg_match('~\|\s*@?(' . (implode('|', $names['modifier']) ?: '(?!)') . ')\b|' . preg_quote($this->scan->l, '~') . '(' . (implode('|', $names['function']) ?: '(?!)') . ')\b~', $src);
     }
 
     private function items(string $src): array
@@ -77,6 +105,10 @@ final class TemplateConverter
         $this->run($this->scan->tokenize($src));
         while (count($this->stack) > 1) {
             $f = end($this->stack);
+            if ($f->tag === 'strip') { // that's fine for Smarty: up to the end of the file
+                $this->close('strip');
+                continue;
+            }
             $this->report('error', 'unclosed {' . $f->tag . '}', $f->line);
             $this->line = $f->line;
             $this->close($f->tag);
@@ -89,10 +121,10 @@ final class TemplateConverter
     private function inlineInclude(string $file, array $vars): void
     {
         $f = $this->push('inline');
-        $this->mark('with' . ($vars ? ' ' . $this->hash($vars) : ''), str_contains($this->project->templates[$file], $this->scan->l . 'block'));
+        $this->mark('with' . ($vars ? ' ' . $this->hash($vars) : ''), str_contains($this->project->templates[$file], $this->project->left($file) . 'block'));
         $this->strip && $this->mark('nostrip', true);
         [$messages, $unknown] = [$this->project->messages, $this->project->unknown]; // the file is converted on its own, too
-        $f->items = array_merge($f->items, (new self($this->project, $file, $this->scan))->items($this->project->templates[$file]));
+        $f->items = array_merge($f->items, (new self($this->project, $file, $this->project->scanner($file)))->items($this->project->templates[$file]));
         [$this->project->messages, $this->project->unknown] = [$messages, $unknown];
         $this->strip && $this->mark('endnostrip');
         $this->mark('endwith');
@@ -140,7 +172,14 @@ final class TemplateConverter
 
     private function out(array $ast, bool $nofilter = false): void
     {
+        $this->isRaw = false;
+        $this->keepEscape = $nofilter;
+        for ($a = $ast; $a[0] === 'mod'; $a = $a[2]) {
+            $this->keepEscape = $this->keepEscape || $a[1] === 'raw';
+        }
         [$code, $prec] = $this->e($ast, true);
+        $this->keepEscape = false;
+        $nofilter = $nofilter || $this->isRaw || ($this->inString && in_array($ast[0], ['var', 'attr'], true)); // "a{if $b}{$c}{/if}" is escaped later, as a whole
         if (($this->project->autoescape === 'raw' && $this->needsRaw($ast)) || ($nofilter && $this->project->autoescape === 'html')) {
             $code = ($prec < self::PRIMARY ? "($code)" : $code) . '|raw';
         }
@@ -182,6 +221,10 @@ final class TemplateConverter
                 }
             } elseif (in_array($item[1]->tag, ['block', 'capture', 'sub'], true)) {
                 $out[] = $item;
+            } elseif ($item[1]->tag === 'strip') { // {strip}{block a}..{/block}{/strip} => {% block a %}{% strip %}..{% endstrip %}{% endblock %}
+                [$open, $close] = [$item[1]->items[0], $item[1]->items[count($item[1]->items) - 1]];
+                $this->stripBlocks($item[1], $open, $close);
+                array_push($out, ...$this->filterChild(array_slice($item[1]->items, 1, -1)));
             } else {
                 $blocks = $item[1]->tag === 'if' ? $this->blocksIn($item[1]) : [];
                 foreach (array_keys($blocks) as $name) {
@@ -201,6 +244,18 @@ final class TemplateConverter
         }
 
         return $out;
+    }
+
+    private function stripBlocks(Frame $f, array $open, array $close): void
+    {
+        foreach ($f->items as [$type, $sub]) {
+            if ($type === 'g' && $sub->tag === 'block') {
+                array_splice($sub->items, 1, 0, [$open]);
+                array_splice($sub->items, -1, 0, [$close]);
+            } elseif ($type === 'g') {
+                $this->stripBlocks($sub, $open, $close);
+            }
+        }
     }
 
     /** {if a}{block x}..{/block}{/if} in a child template is not possible in Twig => {% block x %}{% if a %}..{% else %}{{ parent() }}{% endif %}{% endblock %} */
@@ -342,12 +397,22 @@ final class TemplateConverter
             }
             $prev = $segments[$i - 1] ?? null;
             $text = $s[1];
-            if ($s[3] && $prev && (($prev[0] === 'c' && !str_starts_with($prev[1], '{#')) || str_ends_with($out, '{% endnostrip %}')) && preg_match('~^[ \t]*[\r\n]~', $text)) {
+            if ($s[3] && $prev && $prev[1] === '{% strip %}' && ($segments[$i - 2][3] ?? false) && $segments[$i - 2][0] === 't' && preg_match('~\n\s*$~', $segments[$i - 2][1])) {
+                $text = ltrim($text); // {strip} in {strip}: Smarty doesn't separate the text at the tag
+            }
+            $noStrip = ($s[4] ?? false) && str_contains($text, "\n");
+            if ($noStrip) {
+                if ($prev && $prev[0] === 'c' && $prev[2] !== 'out' && !$this->keepsNewline($segments, $i - 1)) {
+                    $text = preg_replace('~^\r?\n~', '', $text); // the wrapper around the text keeps it
+                }
+            } elseif ($s[3] && $prev && (($prev[0] === 'c' && !str_starts_with($prev[1], '{#')) || str_ends_with($out, '{% endnostrip %}')) && preg_match('~^[ \t]*[\r\n]~', $text)) {
                 $out = preg_replace('~\s?(?<!-)([%}#]\})$~', ' -$1', $out); // {strip}: the indentation after a tag has to go, too
+            } elseif ($prev && str_starts_with($prev[1], '{{ smarty_insert(')) {
+                $text = preg_replace('~^\r?\n~', '', $text); // the only function whose PHP code eats the newline
             } elseif ($prev && $text[0] === "\n" && $this->keepsNewline($segments, $i - 1)) {
                 $text = "\n" . $text; // Twig eats the first newline after a tag, Smarty doesn't in this case
             }
-            $out .= $this->escapeText($text, $s[2], ($segments[$i + 1][0] ?? '') === 'c', $s[2] && $this->isStripped($segments, $i));
+            $out .= $this->escapeText($text, $s[2], ($segments[$i + 1][0] ?? '') === 'c', $noStrip);
         }
 
         return $out;
@@ -356,12 +421,13 @@ final class TemplateConverter
     private function keepsNewline(array $segments, int $i): bool
     {
         $s = $segments[$i];
-        if ($s[1] !== '{% endstrip %}') {
+        $noCode = ['{% endstrip %}', '{% nostrip %}', '{% endnostrip %}'];
+        if (!in_array($s[1], $noCode, true)) {
             return $s[0] === 'c' && $s[3];
         }
         for (--$i; $i > 0; --$i) { // {/strip} itself doesn't create any PHP code, so it depends on what's in front of it
             [$type, $code] = $segments[$i];
-            if (!str_starts_with($code, '{#') && !($type === 't' && $segments[$i][3] && trim($code) === '' && str_contains($code, "\n"))) {
+            if (!str_starts_with($code, '{#') && !in_array($code, $noCode, true) && !($type === 't' && $segments[$i][3] && trim($code) === '' && str_contains($code, "\n"))) {
                 break;
             }
         }
@@ -373,6 +439,7 @@ final class TemplateConverter
     private function moveComments(array $segments, bool $isFile): array
     {
         $isComment = static fn (?array $s) => $s && $s[0] === 'c' && str_starts_with($s[1], '{#');
+        $eaten = null;
         for ($i = 0; $i < count($segments) - 1; ++$i) {
             if (!$isComment($segments[$i]) || $segments[$i + 1][0] !== 't' || $segments[$i + 1][2]) {
                 continue;
@@ -386,20 +453,16 @@ final class TemplateConverter
                     array_splice($segments, $i, 1);
                     --$i;
                 }
-            } elseif (preg_match('~^\r?\n\r?\n~', $text)) {
-                for ($k = $i - 1; $k >= 0 && $isComment($segments[$k]); --$k);
-                if ($k < 0 ? $isFile : $segments[$k][0] === 'c' && $segments[$k][2] !== 'out' && !$segments[$k][3]) { // {/if}{* comment *}: there is another newline after the tag
+            } elseif (preg_match('~^\r?\n\r?\n~', $text . (isset($segments[$i + 2]) && $segments[$i + 2][0] === 't' && trim($text, "\r\n") === '' ? $segments[$i + 2][1] : ''))) {
+                for ($k = $i - 1; $k >= 0 && ($isComment($segments[$k]) || ($k > 0 && $segments[$k][0] === 't' && in_array($segments[$k][1], ["\n", "\r\n"], true) && $isComment($segments[$k - 1]))); --$k);
+                if ($k !== $eaten && ($k < 0 ? $isFile : $segments[$k][0] === 'c' && $segments[$k][2] !== 'out' && !$segments[$k][3])) { // {/if}{* comment *}: there is another newline after the tag
+                    $eaten = $k;
                     $segments[$i + 1][1] = preg_replace('~^\r?\n~', '', $text);
                 }
             }
         }
 
         return array_values(array_filter($segments, static fn ($s) => $s[1] !== ''));
-    }
-
-    private function isStripped(array $segments, int $i): bool
-    {
-        return ($segments[$i][4] ?? false) && str_contains($segments[$i][1], "\n");
     }
 
     private function escapeText(string $s, bool $literal, bool $beforeCode, bool $noStrip): string
@@ -413,7 +476,7 @@ final class TemplateConverter
                 $s = substr($s, 0, -1) . "{{ '{' }}";
             }
         }
-        if ($noStrip) {
+        if ($noStrip && $s !== '') {
             $s = '{% nostrip %}' . ($s[0] === "\n" ? "\n" : '') . $s . '{% endnostrip %}';
         }
 
@@ -432,12 +495,16 @@ final class TemplateConverter
             if ($isRoot) {
                 [$this->pos, $this->end] = [$t['pos'], $t['end']];
             }
+            [$this->eatsNewline, $eatsNewline] = [false, $this->eatsNewline];
             switch ($t['type']) {
                 case 'text':
-                    $this->add(['t', $t['value'], false, $this->strip > 0]);
+                    if ($eatsNewline) {
+                        $t['value'] = preg_replace('~^\r?\n~', '', $t['value']);
+                    }
+                    $this->add(['t', $t['value'], false, $this->strip > 0, $this->stripEnded]);
                     break;
                 case 'literal':
-                    $this->add(['t', $t['value'], true, false, $this->strip > 0]);
+                    $this->add(['t', $t['value'], true, false, $this->strip > 0 || $this->stripEnded]);
                     break;
                 case 'comment':
                     $this->add(['c', '{#' . str_replace(['#}', '{#'], ['# }', '{ #'], $t['value']) . '#}', 'tag', false]);
@@ -450,9 +517,9 @@ final class TemplateConverter
                     try {
                         $this->pre = [];
                         $this->tag($t['value']);
-                    } catch (ConvertError $e) {
+                    } catch (ConvertError | Error $e) {
                         $this->pre = [];
-                        $this->recover($t['value'], $e->getMessage(), $depth);
+                        $this->recover($t['value'], ($e instanceof Error ? 'bug in smarty2twig: ' : '') . $e->getMessage(), $depth);
                     }
             }
         }
@@ -498,13 +565,20 @@ final class TemplateConverter
 
     private function tag(string $body): void
     {
-        if ($body === '$smarty.block.child') {
+        if ($body === '$smarty.block.child' || (preg_match('~^child\s*$~i', $body) && !isset($this->project->plugins['function']['child']) && !isset($this->project->functions['child']))) {
             $this->blockChild();
 
             return;
         }
-        if (preg_match('~^/\s*(\w+)~', $body, $m)) {
+        if (preg_match('~^/\s*(\w+)\s*(\|.*)?~s', $body, $m)) {
             $this->close($m[1]);
+            if (isset($m[2])) { // {/foo|upper}
+                $name = '_str' . ++$this->counter;
+                $f = new Frame('sub', $this->line, $this->pos);
+                $f->items = [['c', "{% set $name %}", 'tag', false], array_pop($this->top()->items), ['c', '{% endset %}', 'tag', false]];
+                $this->add(['g', $f]);
+                $this->out($this->parse($m[2])->modifiers(['raw', "$name ~ ''", self::CONCAT]), true);
+            }
 
             return;
         }
@@ -529,13 +603,16 @@ final class TemplateConverter
 
             return;
         }
-        if (trim($rest) === '' && $this->project->isConstant($name)) {
-            $this->out(['bare', $name]);
+        if (trim($rest) === '' && ($this->project->isConstant($name) || (preg_match('~^[A-Z][A-Z0-9_]+$~', $name) && !$this->project->isKnownPlugin($name)))) {
+            if (!$this->project->isConstant($name)) {
+                $this->report('warn', "{{$name}} is neither a known plugin nor a constant of this project - assuming it's a constant");
+            }
+            $this->out(['raw', "constant('$name')", self::PRIMARY]);
 
             return;
         }
         $method = 'tag' . str_replace('_', '', ucwords($name, '_'));
-        if (method_exists($this, $method) && !isset($this->project->plugins['function'][$name])) {
+        if (method_exists($this, $method) && (in_array($name, self::BUILT_IN, true) || !isset($this->project->plugins['function'][$name]))) {
             $this->$method($this->parse($rest));
 
             return;
@@ -645,9 +722,15 @@ final class TemplateConverter
     private function hash(array $attrs): string
     {
         $out = [];
+        $i = 0;
         foreach ($attrs as [$k, $v]) {
-            [$k, $v] = $k === null ? [(string)$this->literal($v), ['const', 'true']] : [$k, $v];
+            if ($k === null) { // {foo flag} or {foo 'value'}
+                [$k, $v] = $v[0] === 'bare' ? [$v[1], ['const', 'true']] : [(string)$i++, $v];
+            }
             $out[] = $this->key($k) . ': ' . $this->c($v);
+        }
+        if ($out && $i === count($out)) {
+            return '[' . implode(', ', array_map(static fn ($s) => substr($s, strpos($s, ': ') + 2), $out)) . ']';
         }
 
         return $out ? '{' . implode(', ', $out) . '}' : '{}';
@@ -655,7 +738,7 @@ final class TemplateConverter
 
     private function key(string $k): string
     {
-        return preg_match('~^[A-Za-z_]\w*$~', $k) && !in_array(strtolower($k), self::RESERVED, true) ? $k : $this->str($k);
+        return preg_match('~^([A-Za-z_]\w*|0|[1-9]\d*)$~', $k) && !in_array(strtolower($k), self::RESERVED, true) ? $k : $this->str($k);
     }
 
     // ---- if
@@ -676,8 +759,9 @@ final class TemplateConverter
             return $this->c($target);
         }
         $ast = $x->expr();
-        $x->attributes(); // nocache
+        $x->match('\s+nocache\b');
         $this->done($x);
+        $this->isCondition = true;
 
         return $this->c($ast);
     }
@@ -745,7 +829,9 @@ final class TemplateConverter
         $this->mark(''); // filled in by close(), when it is known how the loop is used
         $this->loops[] = $f;
         foreach (['item', 'key'] as $k) {
-            unset($this->goneVars[$x[$k] ?? '']);
+            if (isset($x[$k])) {
+                $this->wname($x[$k]); // $loop has to be renamed
+            }
         }
 
         return $f;
@@ -765,7 +851,7 @@ final class TemplateConverter
                 $item = $this->varName($a['item'] ?? null, '{foreach item=}');
                 $key = isset($a['key']) ? $this->varName($a['key'], '{foreach key=}') : null;
             } else {
-                $m = $x->match('\s*as\s+\$(\w+)(?:\s*=>\s*\$(\w+))?') ?? $x->fail('expected "as $var"');
+                $m = $x->match('\s*(?i:as)\s+\$(\w+)(?:\s*=>\s*\$(\w+))?') ?? $x->fail('expected "as $var"');
                 [$key, $item] = isset($m[2]) ? [$m[1], $m[2]] : [null, $m[1]];
                 $a = $this->named($x->attributes());
             }
@@ -781,9 +867,9 @@ final class TemplateConverter
         $m = $x->match('\s*\$(\w+)\s*=\s*') ?? $x->fail('unsupported {for}');
         $var = $m[1];
         $from = $x->expr();
-        if ($x->match('\s+to\s+')) { // {for $i=1 to 10 step 2 max=3}
+        if ($x->match('\s+(?i:to)\s+')) { // {for $i=1 to 10 step 2 max=3}
             $to = $x->expr();
-            $step = $x->match('\s+step\s+') ? $x->expr() : ['num', '1'];
+            $step = $x->match('\s+(?i:step)\s+') ? $x->expr() : ['num', '1'];
             $a = $this->named($x->attributes());
         } else { // {for $i=0; $i<10; $i++}
             $x->match('\s*;\s*') ?? $x->fail('unsupported {for}');
@@ -809,7 +895,7 @@ final class TemplateConverter
         if (isset($a['max'])) {
             $src = "($src)|slice(0, " . $this->c($a['max']) . ')';
         }
-        $this->openLoop('for', ['item' => $var, 'src' => $src], fn () => 'for ' . $this->wname($var) . ' in ' . $src);
+        $this->openLoop('for', ['item' => $var, 'src' => $src, 'for' => $step], fn () => 'for ' . $this->wname($var) . ' in ' . $src);
     }
 
     private function plus(array $ast, int $n): array
@@ -850,7 +936,7 @@ final class TemplateConverter
         $a = $this->named($x->attributes());
         $name = $this->varName($a['name'] ?? null, '{section name=}');
         $loop = $a['loop'] ?? throw new ConvertError('{section} without "loop"');
-        $var = preg_match('~\$' . $name . '\b|\b(var|item|key|assign)=["\']?' . $name . '\b~', $this->src) ? $name . '_idx' : $name;
+        $var = $name === 'loop' || in_array($name, self::RESERVED, true) || preg_match('~\$' . $name . '\b|\b(var|item|key|assign)=["\']?' . $name . '\b~', $this->src) ? $name . '_idx' : $name;
         $src = $this->c($loop);
         $opts = [];
         foreach (['start', 'step', 'max', 'show'] as $k) {
@@ -879,6 +965,13 @@ final class TemplateConverter
             $this->closedLoops[$x['kind'] === 'section' ? 'section' : 'foreach'][$n] = $x['src'];
         }
 
+        $here = [$this->top(), count($this->top()->items), $f];
+        foreach ($this->goneVars as $n => $gone) {
+            if ($gone['pos'] > $f->pos) {
+                $this->goneVars[$n]['places'][] = $here; // it's gone after this loop, too
+            }
+        }
+
         // variables created inside of a Twig loop are gone after it, so define them in front of the loop
         $first = $this->loops ? $this->loops[0]->pos : $f->pos;
         $region = substr($this->src, $first, $f->pos - $first) . "\n" . substr($this->src, $this->end);
@@ -899,8 +992,53 @@ final class TemplateConverter
             if ($x[$k] !== null && $x['kind'] !== 'section') {
                 $outer = array_filter($this->loops, static fn (Frame $l) => in_array($x[$k], [$l->x['item'], $l->x['key']], true));
                 $known = array_filter($this->stack, static fn (Frame $s) => isset($s->defined[$x[$k]]));
-                if (!$outer && !$known) {
-                    $this->goneVars[$x[$k]] = $this->line;
+                if (!$outer && ($x['kind'] === 'for' || (!$known && !isset($this->goneVars[$x[$k]])))) { // {foreach} restores the old value, {for} doesn't
+                    $this->goneVars[$x[$k]] = ['line' => $this->line, 'pos' => $f->pos, 'loop' => $f, 'places' => [$here], 'block' => false];
+                }
+            }
+        }
+    }
+
+    private function variableRegex(string $name): string
+    {
+        return str_starts_with($name, 'capture_') ? '\bsmarty\.capture\.' . preg_quote(substr($name, 8), '~') . '\b' : '\$' . $name . '\b';
+    }
+
+    /**
+     * Smarty keeps the last value of the loop variable after the loop (if the variable didn't exist before), Twig doesn't:
+     * {% set x_ = null %}{% for x in list %}{% set x_ = x %}...{% endfor %}{% set x = x ?? x_ %}{{ x }}
+     */
+    private function keepLoopVariable(string $name): void
+    {
+        $gone = $this->goneVars[$name];
+        unset($this->goneVars[$name]);
+        if ($gone['block']) {
+            $this->report('warn', "\$$name is used after its loop (closed in line $gone[line]): Smarty keeps the last value, but Twig forgets it at the end of the {block}");
+
+            return;
+        }
+        $w = $this->wname($name);
+        $loop = $gone['loop'];
+        $for = isset($loop->x['for']);
+        if ($for || isset($loop->assigned[$name])) { // {for $i=1 to 3}: 4 after the loop
+            for ($end = 1; !preg_match('~^\{% (else|endfor) ~', $loop->items[$end][0] === 'c' ? $loop->items[$end][1] : ''); ++$end);
+            $this->insert($loop, $end, "{% set {$w}_ = " . ($for ? $this->binary('+', ['raw', $w, self::PRIMARY], $loop->x['for'])[0] : $w) . ' %}');
+        }
+        $this->insert($loop, 1, "{% set {$w}_ = $w %}");
+        [$frame, $i, $outer] = end($gone['places']);
+        $this->insert($frame, $i, "{% set {$w}_ = " . 'null %}');
+        for (++$i; ($frame->items[$i][1] ?? null) !== $outer; ++$i);
+        $this->insert($frame, $i + 1, "{% set $w = " . ($for ? '' : "$w ?? ") . "{$w}_ %}");
+        $frame->assigned[$name] = $frame->defined[$name] = true;
+    }
+
+    private function insert(Frame $frame, int $i, string $code): void
+    {
+        array_splice($frame->items, $i, 0, [['c', $code, 'stmt', false]]);
+        foreach ($this->goneVars as $n => $other) {
+            foreach ($other['places'] as $k => [$f, $j]) {
+                if ($f === $frame && $j > $i) {
+                    ++$this->goneVars[$n]['places'][$k][1];
                 }
             }
         }
@@ -908,7 +1046,7 @@ final class TemplateConverter
 
     private function isUsed(string $name, string $region): bool
     {
-        $re = str_starts_with($name, 'capture_') ? '\bsmarty\.capture\.' . preg_quote(substr($name, 8), '~') . '\b' : '\$' . $name . '\b';
+        $re = $this->variableRegex($name);
         if (preg_match('~' . $re . '~', $region)) {
             return true;
         }
@@ -928,14 +1066,11 @@ final class TemplateConverter
 
     private function jump(string $what, SmartyExpr $x): void
     {
-        $n = $x->match('\s*(\d+)');
-        if ($n && (int)$n[1] > 1) {
-            throw new ConvertError("{{$what} $n[1]} over several levels is not supported");
-        }
-        if (!$this->loops) {
+        $n = (int)($x->match('\s*(\d+)')[1] ?? 1);
+        if (count($this->loops) < $n) {
             throw new ConvertError("{{$what}} outside of a loop");
         }
-        $this->mark($what);
+        $this->mark($what . ($n > 1 ? " $n" : ''));
     }
 
     /** $foo@index, $smarty.foreach.foo.index, $smarty.section.foo.index */
@@ -973,18 +1108,29 @@ final class TemplateConverter
         }
         $src = $this->closedLoops[$kind === 'section' ? 'section' : 'foreach'][$name] ?? null;
         if ($src !== null) { // after the loop
-            $src = preg_match('~^[\w.]+(\([^()]*\))?$~', $src) ? $src : "($src)";
-            if (in_array($prop, ['total', 'iteration', 'rownum'], true)) {
-                return ["$src|length", self::PRIMARY];
+            $src = preg_match('~^\w+(\.\w+)*(\([^()]*\))?$~', $src) ? $src : "($src)";
+            $isSection = $kind === 'section';
+            if ($isSection && $prop === 'index' && str_starts_with($src, 'smarty_section(') && str_contains($src, ', {')) {
+                throw new ConvertError("loop property \"$prop\" of \"$name\" is not available after the loop");
             }
-            if ($prop === 'show') {
-                return ["$src|length > 0", self::CMP];
+            switch ($prop) {
+                case 'total': case 'rownum': return ["$src|length", self::PRIMARY];
+                case 'iteration': return $isSection ? ["$src|length + 1", self::ADD] : ["$src|length", self::PRIMARY];
+                case 'index': return $isSection ? ["$src|length", self::PRIMARY] : ["$src|length - 1", self::ADD];
+                case 'first': return ["$src|length == 1", self::CMP];
+                case 'show': case 'last': return ["$src|length > 0", self::CMP];
             }
             throw new ConvertError("loop property \"$prop\" of \"$name\" is not available after the loop");
         }
         $map = ['index' => 'index0', 'iteration' => 'index', 'rownum' => 'index', 'total' => 'length', 'first' => 'first', 'last' => 'last'];
         if (!isset($map[$prop])) {
             throw new ConvertError("loop \"$name\" not found");
+        }
+        $me = preg_quote(basename($this->file), '~');
+        if (!$this->project->isReadElsewhere('^(?=.*\binclude\b[^\n]*(?:' . $me . '|=\s*"?`?\$)).*\b(?:name|item)\s*=\s*["\']?' . $name . '\b|^(?=.*\binclude\b[^\n]*(?:' . $me . '|=\s*"?`?\$)).*\bas\s+(?:\$\w+\s*=>\s*)?\$' . $name . '\b', $this->file)) {
+            $this->report('warn', "there is no loop \"$name\", Smarty prints nothing for its property \"$prop\"");
+
+            return ['null', self::PRIMARY];
         }
         $this->report('warn', "no loop \"$name\" in this file, assuming the template is included from within the loop: loop.$map[$prop]");
 
@@ -1050,11 +1196,15 @@ final class TemplateConverter
         $isDefined = (bool)array_filter($this->stack, static fn (Frame $f) => isset($f->defined[$t[1]]));
         $this->assigned($t[1]);
         if (!$path) {
+            if ($value[0] !== 'arr') {
+                $this->notArray[$t[1]] = true;
+            }
+
             return ["set $name = $v", $t[1]];
         }
         // |merge renumbers integer keys, so it's only used if there are none
         $hasIntKeys = isset($this->project->phpAssigned[$t[1]]) || preg_match('~\$' . $t[1] . '(\[\s*[^\]\s\'"]|\.[\d$])[^}|]*=(?![=>])|=>~', $this->src);
-        if (count($path) === 1 && ($path[0] === null || $path[0][0] === 'str') && !$hasIntKeys) {
+        if (count($path) === 1 && ($path[0] === null || $path[0][0] === 'str') && !$hasIntKeys && !isset($this->notArray[$t[1]])) {
             $old = $isDefined ? $read : "($read ?? " . ($path[0] === null ? '[]' : '{}') . ')';
 
             return ["set $name = $old|merge(" . ($path[0] === null ? "[$v]" : '{' . $this->key($path[0][1]) . ": $v}") . ')', $t[1]];
@@ -1104,6 +1254,12 @@ final class TemplateConverter
             $this->report('info', 'dropped the caching attributes of {include}');
         }
         $name = $this->literal($file);
+        if ($name !== null && preg_match('~^(?:string|eval):(.*)$~s', $name, $m)) {
+            $this->inlineString($m[1], $vars, isset($a['assign']) ? $this->varName($a['assign'], '{include assign=}') : null);
+            $this->eatsNewline = true;
+
+            return;
+        }
         if ($name !== null && !isset($a['assign']) && (!$this->isChild || array_filter($this->stack, static fn (Frame $f) => $f->tag === 'block'))
             && ($inline = $this->project->includeWithOverriddenBlocks($this->file, $name)) !== null) {
             $this->inlineInclude($inline, $vars);
@@ -1119,6 +1275,36 @@ final class TemplateConverter
         }
     }
 
+    /** {include file='string:Hello {$name}'} {eval var='Hello {$name}'} */
+    private function inlineString(string $source, array $vars, ?string $assign): void
+    {
+        $strip = $this->strip;
+        $this->strip = 0;
+        $f = $this->push('sub');
+        $strip && $this->mark('nostrip', true);
+        $this->run($this->scan->tokenize($source));
+        if ($this->top() !== $f) {
+            throw new ConvertError('unclosed tag inside of a string');
+        }
+        $strip && $this->mark('endnostrip');
+        array_pop($this->stack);
+        $this->strip = $strip;
+        if ($vars) {
+            array_unshift($f->items, ['c', '{% with ' . $this->hash($vars) . ' %}', 'tag', false]);
+            $f->items[] = ['c', '{% endwith %}', 'tag', false];
+        }
+        if ($assign !== null) {
+            array_unshift($f->items, ['c', '{% set ' . $this->wname($assign) . ' %}', 'tag', false]);
+            $f->items[] = ['c', '{% endset %}', 'tag', false];
+        }
+        $this->add(['g', $f]);
+        if ($assign !== null) {
+            $this->assigned($assign);
+            $this->notArray[$assign] = true;
+            $this->needsString($assign) && $this->stmt('set ' . $this->wname($assign) . ' = ' . $this->vname($assign) . " ~ ''");
+        }
+    }
+
     private function includeCode(string $template, array $vars, ?string $assign, bool $isFunction = false): void
     {
         if ($isFunction && $assign === null) { // the function keeps a newline after the tag, exactly like Smarty
@@ -1130,6 +1316,8 @@ final class TemplateConverter
         if ($assign !== null) {
             $this->stmt('set ' . $this->wname($assign) . " %}{% $code %}{% endset");
             $this->assigned($assign);
+            $this->notArray[$assign] = true;
+            $this->needsString($assign) && $this->stmt('set ' . $this->wname($assign) . ' = ' . $this->vname($assign) . " ~ ''");
         } else {
             $this->add(['c', "{% $code %}", 'out', false]);
         }
@@ -1196,10 +1384,18 @@ final class TemplateConverter
         $f = $this->push('block');
         $f->x = ['name' => $this->project->blockName($name), 'child' => false, 'pre' => []];
         $f->x['mode'] = in_array('append', $flags, true) || isset($a['append']) ? 'append' : (in_array('prepend', $flags, true) || isset($a['prepend']) ? 'prepend' : '');
+        if ($f->x['mode'] !== '' && !$this->isChild) {
+            $this->report('info', "{block name=$name {$f->x['mode']}} in a template without {extends}: there is nothing to {$f->x['mode']} to");
+            $f->x['mode'] = '';
+        }
         $f->x['hide'] = in_array('hide', $flags, true) || isset($a['hide']);
+        if (isset($a['assign'])) {
+            $this->report('error', "{block name=$name assign=...} prints the block now, please use {% set %}{{ block('$name') }}{% endset %}");
+        }
         $this->mark('block ' . $f->x['name'], true); // Smarty keeps the newline after {block}
         if ($f->x['mode'] === 'append') {
             $this->add(['c', '{{ parent() }}', 'out', false]);
+            $this->blockImport($f->x['name']);
         }
         if ($f->x['mode'] !== '' && $this->isChild && $this->project->isOverridden($this->file, $name)) {
             $this->report('warn', "{block name=$name {$f->x['mode']}} is overridden by another child: Twig replaces the parent's content as well, Smarty keeps it");
@@ -1219,6 +1415,36 @@ final class TemplateConverter
         }
         $f->x['child'] = true;
         $this->mark('block ' . $f->x['name'] . ' %}{% endblock');
+        $this->blockImport($f->x['name']);
+    }
+
+    private function inBlock(int $skip = 0): bool
+    {
+        return array_filter(array_slice($this->stack, 0, count($this->stack) - $skip), static fn (Frame $s) => $s->tag === 'block') !== [];
+    }
+
+    /** Smarty has one scope for the whole template, Twig has one for each block: take the variables out of it, if somebody needs them. */
+    private function blockExport(Frame $f): void
+    {
+        $isChild = $this->isChild && !$this->inBlock(1); // then the order of the blocks depends on the parent
+        $region = $isChild ? substr($this->src, 0, $f->pos) . "\n" . substr($this->src, $this->end) : substr($this->src, $this->loops ? $this->loops[0]->pos : $this->end);
+        $vars = [];
+        foreach (array_keys($f->assigned) as $name) {
+            if ($this->isUsed($name, $region) || $this->project->isReadInFamily($this->variableRegex($name), $this->file)) {
+                $vars[] = $this->key($name) . ': ' . $this->wname($name) . (isset($f->defined[$name]) ? '' : ' ?? null');
+            }
+        }
+        if ($vars) {
+            $this->project->blockVars[$f->x['name']] = true;
+            $this->stmt("do smarty_block_vars('{$f->x['name']}', {" . implode(', ', $vars) . '})');
+        }
+    }
+
+    private function blockImport(string $name, bool $keepNewline = false): void
+    {
+        if (isset($this->project->blockVars[$name])) {
+            $this->add(['c', "{% do smarty_block_vars('$name') %}", 'stmt', $keepNewline]);
+        }
     }
 
     // ---- {function}
@@ -1267,7 +1493,14 @@ final class TemplateConverter
 
     private function tagStrip(SmartyExpr $x): void
     {
-        $this->push('strip');
+        $outer = null;
+        for ($i = count($this->stack) - 1; $i > 0 && !$outer && !in_array($this->stack[$i]->tag, ['block', 'function', 'sub'], true); --$i) {
+            $outer = $this->stack[$i]->tag === 'strip' ? $this->stack[$i] : null;
+        }
+        $isOpen = $outer && !isset($outer->x['ended']) && !isset($outer->x['endedInside']);
+        $direct = $outer === $this->top();
+        $this->push('strip')->x = ['outer' => $isOpen ? $outer : null, 'direct' => $direct, 'stripEnded' => $this->stripEnded];
+        $this->stripEnded = false;
         $this->mark('strip');
         ++$this->strip;
     }
@@ -1297,12 +1530,17 @@ final class TemplateConverter
     private function tagDebug(SmartyExpr $x): void
     {
         $this->add(['c', '{{ dump() }}', 'out', false]);
-        $this->report('warn', '{debug} became {{ dump() }}, which needs Twig\'s DebugExtension');
+        $this->report('warn', '{debug} became {{ dump() }}, which only prints something if the debug option of Twig is enabled');
     }
 
     private function tagEval(SmartyExpr $x): void
     {
         $a = $this->named($x->attributes());
+        if (($a['var'] ?? $a[0] ?? ['?'])[0] === 'str') {
+            $this->inlineString(($a['var'] ?? $a[0])[1], [], isset($a['assign']) ? $this->varName($a['assign'], 'assign=') : null);
+
+            return;
+        }
         $code = 'include(template_from_string(' . $this->c($a['var'] ?? $a[0] ?? throw new ConvertError('{eval} without "var"')) . '))';
         $this->report('warn', '{eval}: the evaluated content has to be Twig code now');
         isset($a['assign']) ? $this->assign(['var', $this->varName($a['assign'], 'assign=')], ['raw', $code, self::PRIMARY]) : $this->out(['raw', $code, self::PRIMARY]);
@@ -1388,6 +1626,7 @@ final class TemplateConverter
 
     private function pluginCall(string $name, array $attrs): array
     {
+        $attrs = $this->withoutNocache($attrs);
         $custom = isset($this->project->plugins['function'][$name]);
         $builtin = !$custom && ($name === 'cycle' || in_array($name, self::RUNTIME_FUNCTIONS, true));
         if (!$custom && !$builtin) {
@@ -1409,14 +1648,25 @@ final class TemplateConverter
         return ['raw', $name . '(' . ($attrs ? $hash : '') . ')', self::PRIMARY];
     }
 
+    private function withoutNocache(array $attrs): array
+    {
+        return array_values(array_filter($attrs, static fn ($a) => $a !== [null, ['bare', 'nocache']]));
+    }
+
     private function openBlockPlugin(string $tag, string $name, array $attrs): void
     {
         if ($name !== 'textformat' && !isset($this->project->plugins['block'][$name]) && !str_contains($name, '->')) {
             $this->project->unknownPlugin('block', $name, $this->file, $this->line);
         }
+        $attrs = $this->withoutNocache($attrs);
         $hash = $attrs ? ' with ' . $this->hash($attrs) : '';
         $pre = $this->pre;
         $this->pre = [];
+        foreach ($attrs as [$k, $v]) {
+            if ($k === 'assign' && ($var = $this->literal($v)) !== null) {
+                $this->assigned($var); // done by the plugin
+            }
+        }
         $this->push($tag)->x = ['close' => 'endsmarty_block', 'pre' => $pre];
         $this->mark('smarty_block ' . $this->str($name) . $hash);
     }
@@ -1426,6 +1676,13 @@ final class TemplateConverter
     private function close(string $tag): void
     {
         $f = $this->top();
+        if ($f->tag === 'strip' && $tag !== 'strip' && ($this->stack[count($this->stack) - 2]->tag ?? '') === $tag) { // {if $a}{strip}..{/if}..{/strip}
+            $this->close('strip');
+            $this->close($tag);
+            $this->tagStrip(new SmartyExpr('', $this->scan));
+
+            return;
+        }
         if ($f->tag !== $tag || count($this->stack) === 1) {
             throw new ConvertError("{/$tag} doesn't match " . (count($this->stack) === 1 ? 'any open tag' : "the open {{$f->tag}} of line $f->line"));
         }
@@ -1438,18 +1695,29 @@ final class TemplateConverter
                 $this->mark('endfor', $tag === 'while'); // yes, Smarty keeps the newline after {/while}
                 break;
             case 'strip':
+                isset($x['ended']) && $this->mark('endnostrip', true);
                 $this->mark('endstrip', true);
                 --$this->strip;
+                $this->stripEnded = $x['stripEnded'];
+                if (isset($x['ended']) || isset($x['endedInside'])) {
+                    $this->strip = ($x['ended'] ?? $x['endedInside']) - 1;
+                }
                 break;
             case 'capture':
                 break;
             case 'nocache':
                 break;
             case 'block':
+                foreach ($this->goneVars as $n => $gone) {
+                    $this->goneVars[$n]['block'] = $gone['block'] || $gone['pos'] > $f->pos;
+                }
+                $this->blockExport($f);
                 if ($x['mode'] === 'prepend') {
                     $this->add(['c', '{{ parent() }}', 'out', false]);
                 }
-                $this->mark('endblock', !$this->isChild); // Smarty keeps the newline after {/block}
+                $import = isset($this->project->blockVars[$x['name']]) && (!$this->isChild || $this->inBlock(1));
+                $keepNewline = !$this->isChild || array_filter($this->stack, static fn (Frame $s) => $s->tag === 'block' && $s !== $f);
+                $this->mark('endblock', $keepNewline && !$import); // Smarty keeps the newline after {/block}
                 if ($x['child'] ?? false) {
                     $f->items[0][1] = ($x['hide'] ?? false) ? "{% if block('$x[name]') is not empty %}" : ''; // see blockChild()
                     $f->items[array_key_last($f->items)][1] = ($x['hide'] ?? false) ? '{% endif %}' : '';
@@ -1481,8 +1749,6 @@ final class TemplateConverter
             $this->top()->assigned[$name] = true;
             if (in_array($tag, ['strip', 'nocache', 'capture'], true)) {
                 $this->top()->defined[$name] = true;
-            } elseif ($tag === 'block' && !$this->isChild && $this->isUsed($name, substr($this->src, $this->end))) {
-                $this->report('warn', "\$$name is assigned inside of {block name=$x[name]}, Twig doesn't pass it on to the code after the block");
             }
         }
         foreach ($x['pre'] ?? [] as $p) {
@@ -1495,17 +1761,71 @@ final class TemplateConverter
             $f->items[] = ['c', '{% endset %}', 'tag', false];
             $this->add(['g', $f]);
             $this->assigned($first);
+            $this->notArray[$first] = true;
+            $w = $this->wname($first);
+            if (array_filter([$first, ...$names], fn ($n) => $this->needsString($n))) {
+                $this->stmt("set $w = $w ~ ''");
+            }
             foreach ($names as $n) {
-                $this->stmt("set $n = $first");
+                $this->stmt("set $n = $w");
                 $this->assigned($n);
+                $this->notArray[$n] = true;
+            }
+            foreach (array_intersect([$first, ...$names], array_keys($this->project->exportedCaptures[$this->file] ?? [])) as $n) {
+                $this->stmt("do smarty_export({{$n}: $n}, _self)");
             }
             if ($x['append'] !== null) {
-                $this->assign(['attr', ['var', $x['append']], null, '['], ['var', $first]);
+                $value = $this->project->autoescape === 'html' ? ['raw', "$w ~ ''", self::CONCAT] : ['raw', $w, self::PRIMARY];
+                $this->assign(['attr', ['var', $x['append']], null, '['], $value);
             }
 
             return;
         }
         $this->add(['g', $f]);
+        if ($tag === 'strip' && $x['outer']) { // {strip} in {strip}: it's only a flag in Smarty, so the first {/strip} ends both
+            if ($x['direct']) {
+                $this->mark('nostrip');
+            } else { // {strip}{if $a}{strip}..{/strip}..{/if}..{/strip}
+                $this->stripEnded = true;
+            }
+            $x['outer']->x[$x['direct'] ? 'ended' : 'endedInside'] = $this->strip;
+            $this->strip = 0;
+        }
+        if ($tag === 'block' && $import) {
+            $this->blockImport($x['name'], $keepNewline);
+        }
+    }
+
+    /**
+     * Captures are strings in Smarty, but Markup objects in Twig: they are never escaped, and "> 1", "+ 1", "=== 'a'", is_string() etc.
+     * don't work. That doesn't matter if they are only printed.
+     */
+    private function needsString(string $name, array $seen = []): bool
+    {
+        if ($name === 'capture_default' || $name === 'capture_tmp' || isset($seen[$name])) {
+            return false;
+        }
+        $key = 'string:' . $this->file . ':' . $name;
+        if (isset($this->project->cache[$key])) {
+            return $this->project->cache[$key];
+        }
+        [$l, $r] = [preg_quote($this->scan->l, '~'), preg_quote($this->scan->r, '~')];
+        $src = str_contains($this->src, $this->scan->l . 'include') || $this->isChild || $seen ? $this->project->allTemplates : $this->src;
+        $var = str_starts_with($name, 'capture_') ? '\$' . substr($this->variableRegex($name), 2) : $this->variableRegex($name);
+        $html = $this->project->autoescape === 'html';
+        $harmless = '~' . $l . '\s*' . $var . ($html ? '\s+nofilter' : '(?:\s+nofilter)?') . '\s*' . $r // {$x}
+            . '|' . $l . '(?:else\s*)?if\s+(?:!\s*|not\s+)?(?:' . $var . '|(?:isset|empty)\(\s*' . $var . '\s*\))\s*' . $r // {if $x} {if !empty($x)}
+            . '|' . $l . '\s*' . $var . '\s*=(?!=)~'; // {$x = 1}
+        $result = preg_match_all("~$var~", $src) > preg_match_all($harmless, $src);
+        if ($result && !$html) { // {include file=.. foo=$x}: does the template only print $foo?
+            $include = '~' . $l . 'include\b(?:(?!' . $r . ').)*?\s(\w+)\s*=\s*["\']?' . $var . '["\']?(?=\s|' . $r . ')~s';
+            $n = preg_match_all($include, $src, $m);
+            if ($n && preg_match_all("~$var~", $src) === preg_match_all($harmless, $src) + $n) {
+                $result = array_filter(array_unique($m[1]), fn ($n) => $this->needsString($n, $seen + [$name => true])) !== [];
+            }
+        }
+
+        return $this->project->cache[$key] = $result;
     }
 
     /** Converts a piece of template code which is used as a string: "a{if $b}c{/if}" */
@@ -1514,15 +1834,21 @@ final class TemplateConverter
         $name = '_str' . ++$this->counter;
         $pre = $this->pre;
         $this->pre = [];
-        $strip = $this->strip;
-        $this->strip = 0;
+        [$strip, $stripEnded] = [$this->strip, $this->stripEnded];
+        [$this->strip, $this->stripEnded] = [0, $strip > 0 || $stripEnded];
         $f = $this->push('sub');
-        $this->run($this->scan->tokenize($source));
+        $inString = $this->inString;
+        $this->inString = true;
+        try {
+            $this->run($this->scan->tokenize($source));
+        } finally {
+            $this->inString = $inString;
+        }
         while ($this->top() !== $f && count($this->stack) > 1) {
             throw new ConvertError('unclosed tag inside of a string');
         }
         array_pop($this->stack);
-        $this->strip = $strip;
+        [$this->strip, $this->stripEnded] = [$strip, $stripEnded];
         array_unshift($f->items, ['c', "{% set $name %}", 'tag', false]);
         $f->items[] = ['c', '{% endset %}', 'tag', false];
         $this->pre = $pre;
@@ -1539,6 +1865,14 @@ final class TemplateConverter
     }
 
     /** with parentheses if it binds weaker than $min */
+    /** ... of and, or, xor: only true or false matters */
+    private function operand(array $ast, int $min): string
+    {
+        $this->isCondition = true;
+
+        return $this->p($ast, $min);
+    }
+
     private function p(array $ast, int $min): string
     {
         [$code, $prec] = $this->e($ast);
@@ -1552,6 +1886,8 @@ final class TemplateConverter
      */
     private function e(array $a, bool $out = false): array
     {
+        $isCondition = $this->isCondition;
+        $this->isCondition = false;
         switch ($a[0]) {
             case 'raw':
                 return [$a[1], $a[2]];
@@ -1573,7 +1909,7 @@ final class TemplateConverter
             case 'dq':
                 return $this->concat($a[1]);
             case 'sub':
-                return [$this->captureString($a[1]), self::PRIMARY];
+                return [$this->captureString($a[1]) . " ~ ''", self::CONCAT];
             case 'tag':
                 return $this->tagValue($a[1]);
             case 'var':
@@ -1597,7 +1933,7 @@ final class TemplateConverter
             case 'static':
                 return $this->staticCall($a);
             case 'not':
-                return $this->not($a[1]);
+                return $this->not($a[1], $isCondition);
             case 'neg':
                 return ['-' . $this->p($a[1], self::PRIMARY), 90];
             case 'cast':
@@ -1610,6 +1946,8 @@ final class TemplateConverter
                     default => throw new ConvertError("($a[1]) casts are not supported"),
                 };
             case 'tern':
+                $this->isCondition = true;
+
                 return [$this->p($a[1], self::OR) . ' ? ' . $this->p($a[2], self::OR) . ' : ' . $this->p($a[3], self::OR), self::LOW];
             case 'elvis':
                 return [$this->p($a[1], self::OR) . ' ?: ' . $this->p($a[2], self::OR), self::LOW];
@@ -1676,7 +2014,7 @@ final class TemplateConverter
             return $this->e($this->replaceRaw($mods, $this->pluginCall($m[1], $x->attributes())));
         }
 
-        return [$this->captureString($source), self::PRIMARY];
+        return [$this->captureString($source) . " ~ ''", self::CONCAT];
     }
 
     // ---- variables
@@ -1705,9 +2043,10 @@ final class TemplateConverter
 
     private function variable(string $name): array
     {
-        if (isset($this->goneVars[$name])) {
-            $this->report('warn', "\$$name is used after its loop (closed in line {$this->goneVars[$name]}): Smarty keeps the last value, in Twig it's gone");
-            unset($this->goneVars[$name]);
+        if (array_filter($this->loops, static fn (Frame $f) => $name === $f->x['item'] || $name === $f->x['key'])) {
+            // the current value
+        } elseif (isset($this->goneVars[$name])) {
+            $this->keepLoopVariable($name);
         }
 
         return [$this->vname($name), self::PRIMARY];
@@ -1774,7 +2113,12 @@ final class TemplateConverter
             case 'now':
                 return ["'now'|date('U')", self::PRIMARY];
             case 'const':
-                return ['constant(' . $this->c($path[1]) . ')' . $rest(2), self::PRIMARY];
+                $code = 'constant(' . $this->c($path[1]) . ')';
+                if (($const = $this->literal($path[1])) === null || !$this->project->isConstant($const)) { // null in Smarty, an exception in Twig
+                    return isset($path[2]) ? ["($code ?? null)" . $rest(2), self::PRIMARY] : ["$code ?? null", self::LOW];
+                }
+
+                return [$code . $rest(2), self::PRIMARY];
             case 'capture':
                 if (!isset($path[1])) {
                     throw new ConvertError('$smarty.capture as a whole is not available');
@@ -1788,6 +2132,10 @@ final class TemplateConverter
 
                 return $this->loopProp($keys[0], $keys[1], $keys[2]);
             case 'block':
+                if (($keys[1] ?? '') === 'parent' && !$this->isChild) {
+                    throw new ConvertError('$smarty.block.parent in a template without {extends}: if the PHP code adds the parent ("extends:a.tpl|b.tpl"), this file needs an {% extends %}');
+                }
+
                 return ($keys[1] ?? '') === 'parent' ? ['parent()', self::PRIMARY] : throw new ConvertError('$smarty.block.child inside of an expression');
             case 'template':
                 return ['_self', self::PRIMARY];
@@ -1803,7 +2151,7 @@ final class TemplateConverter
 
     // ---- operators
 
-    private function not(array $x): array
+    private function not(array $x, bool $isCondition = false): array
     {
         if ($x[0] === 'is') {
             $x[2] = !$x[2];
@@ -1814,6 +2162,9 @@ final class TemplateConverter
             $name = strtolower($x[1]);
             if ($name === 'in_array' && count($x[2]) >= 2) {
                 return [$this->p($x[2][0], self::ADD) . ' not in ' . $this->p($x[2][1], self::ADD), self::CMP];
+            }
+            if ($name === 'empty' && !$isCondition) {
+                return [$this->orNull($x[2][0]) . ' ? true : false', self::LOW];
             }
             if ($name === 'empty') {
                 return [$this->isSafe($x[2][0]) ? $this->c($x[2][0]) : $this->c($x[2][0]) . ' ?? null', $this->isSafe($x[2][0]) ? self::PRIMARY : self::LOW];
@@ -1845,11 +2196,11 @@ final class TemplateConverter
         }
         switch ($op) {
             case '&&':
-                return [$this->p($l, self::AND) . ' and ' . $this->p($r, self::AND), self::AND];
+                return [$this->operand($l, self::AND) . ' and ' . $this->operand($r, self::AND), self::AND];
             case '||':
-                return [$this->p($l, self::OR) . ' or ' . $this->p($r, self::OR), self::OR];
+                return [$this->operand($l, self::OR) . ' or ' . $this->operand($r, self::OR), self::OR];
             case 'xor':
-                return [$this->p($l, self::PRIMARY) . ' xor ' . $this->p($r, self::PRIMARY), self::LOW];
+                return [$this->operand($l, self::PRIMARY) . ' xor ' . $this->operand($r, self::PRIMARY), self::LOW];
             case '??':
                 return [$this->p($l, self::PRIMARY) . ' ?? ' . $this->p($r, self::PRIMARY), self::LOW];
             case '===': case '!==':
@@ -1939,7 +2290,7 @@ final class TemplateConverter
     /** x|filter(args) */
     private function filter(array $base, string $filter, array $args = [], bool $out = false): array
     {
-        [$code, $prec] = $this->e($base, $out);
+        [$code, $prec] = $this->e($base, $out && !($this->project->smarty5 && $this->project->autoescape === 'html')); // only the last |escape counts
 
         return [($prec < self::PRIMARY ? "($code)" : $code) . '|' . $filter . ($args ? '(' . $this->argList($args) . ')' : ''), self::PRIMARY];
     }
@@ -2054,10 +2405,16 @@ final class TemplateConverter
         }
         $first = $this->literal($args[0] ?? null);
         switch ($name) {
+            case 'raw': // Smarty 5: no escaping for the whole tag
+                $this->isRaw = true;
+
+                return $this->e($base);
             case 'upper': case 'lower':
                 return $this->filter($base, $name, [], $out);
             case 'escape':
                 return $this->escape($base, $args, $out);
+            case 'split': // Smarty 5
+                return $this->filter($base, 'split', $args ?: [['str', ',']]);
             case 'default':
                 return $this->defaultValue($base, $args ?: [['str', '']], $out);
             case 'cat':
@@ -2104,6 +2461,17 @@ final class TemplateConverter
     {
         $type = $args ? $this->literal($args[0]) : 'html';
         $double = $this->literal($args[2] ?? null) !== 'false';
+        if ($this->project->smarty5 && $this->project->autoescape === 'html') {
+            if ($type === 'html' && !$this->keepEscape) { // it only does what the autoescaping does anyway ({$x|escape nofilter} isn't escaped at all, that can't be on purpose)
+                return $out ? $this->filter($base, 'escape', [], true) : $this->e($base);
+            }
+            if ($type === 'quotes' || (!$out && in_array($type, ['htmlall', 'url', 'urlpathinfo', 'javascript'], true))) {
+                $this->isRaw = true; // the other types turn the autoescaping off, for the whole tag
+            }
+        }
+        if (!$out && !$this->project->exactEscape && in_array($type, ['javascript', 'js', 'htmlall'], true)) {
+            return $this->filter($base, 'smarty_escape', [['str', $type], ...array_slice($args, 1)]); // |escape:'javascript'|replace:'%s':$x: Twig's escaper replaces the "%", too
+        }
         if ($type === 'htmlall' && $this->project->exactEscape) {
             return $this->filter($base, 'smarty_escape_htmlall', [], $out);
         }
@@ -2127,14 +2495,9 @@ final class TemplateConverter
     private function defaultValue(array $base, array $args, bool $out): array
     {
         $d = $args[0];
-        $falsy = in_array($d, [['str', ''], ['num', '0'], ['const', 'false'], ['const', 'null'], ['arr', []]], true);
-        if ($out || $falsy || in_array($d[0], ['str', 'bare', 'dq'], true)) {
-            $r = $this->filter($base, 'default', [$d], $out);
-        } else {
-            $b = $this->p($base, self::PRIMARY);
-            $isEmpty = $this->isSafe($base) ? "$b is null or $b is same as('')" : "($b ?? '') is same as('')";
-            $r = ["$isEmpty ? " . $this->p($d, self::OR) . " : $b", self::LOW];
-        }
+        // Smarty: null & '', Twig: false & [], too. That's only the same if it doesn't matter which empty value it is
+        $same = in_array($d, [['str', ''], ['const', 'false'], ['const', 'null'], ...($out ? [] : [['num', '0'], ['arr', []]])], true);
+        $r = $this->filter($base, $same ? 'default' : 'smarty_default', [$d], $out);
         foreach (array_slice($args, 1) as $x) {
             $r = $this->defaultValue(['raw', $r[0], $r[1]], [$x], $out);
         }

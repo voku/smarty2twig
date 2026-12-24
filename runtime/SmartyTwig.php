@@ -15,8 +15,13 @@ use Twig\Environment;
 use Twig\Extension\AbstractExtension;
 use Twig\Extension\GlobalsInterface;
 use Twig\Markup;
+use Twig\Attribute\FirstClassTwigCallableReady;
+use Twig\Node\BlockNode;
+use Twig\Node\BlockReferenceNode;
 use Twig\Node\CaptureNode;
+use Twig\Node\Expression\FilterExpression;
 use Twig\Node\ForNode;
+use Twig\Node\ModuleNode;
 use Twig\Node\Node;
 use Twig\Node\Nodes;
 use Twig\Node\TextNode;
@@ -34,6 +39,28 @@ class SmartyTwigException extends RuntimeException
 #[AllowDynamicProperties]
 class SmartyTwigStub
 {
+}
+
+/** the $compiler of modifiercompiler plugins */
+#[AllowDynamicProperties]
+class SmartyTwigCompiler
+{
+    public bool $raw = false;
+
+    public function setRawOutput(bool $raw): void
+    {
+        $this->raw = $raw;
+    }
+
+    public function getSmarty(): SmartyTwig
+    {
+        return SmartyTwig::last();
+    }
+
+    public function __get(string $name)
+    {
+        return $name === 'smarty' || $name === 'template' ? SmartyTwig::last() : null;
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ drop-in Smarty class
@@ -539,6 +566,9 @@ class SmartyTwig
         // Smarty can call every PHP function and every plugin, so let Twig do the same for names it doesn't know.
         // $lazy: unknown names are only a problem if the code is executed (the function may be loaded later), again like Smarty.
         $twig->registerUndefinedFunctionCallback(static function (string $name) use ($lazy) {
+            if ($name === 'dump') { // {debug} without the DebugExtension
+                return (new Twig\Extension\DebugExtension())->getFunctions()[0];
+            }
             if (self::plugin('function', $name)) {
                 return new TwigFunction($name, static function (array &$context, array $params = []) use ($name) {
                     return SmartyTwigExtension::callFunction($context, $name, $params);
@@ -600,6 +630,7 @@ class SmartyTwigLoader extends Twig\Loader\FilesystemLoader
 
 class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
 {
+    private static array $blockVars = [];
     private static array $exports = [];
     private static int $exportId = 0;
     private static array $cycles = [];
@@ -617,7 +648,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
 
     public function getNodeVisitors(): array
     {
-        return [new SmartyTwigLoopVisitor()];
+        return [new SmartyTwigLoopVisitor(), new SmartyTwigStripVisitor()];
     }
 
     public function getFunctions(): array
@@ -631,6 +662,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             new TwigFunction('smarty_assign', [self::class, 'assign'], ['needs_context' => true]),
             new TwigFunction('smarty_export', [self::class, 'export']),
             new TwigFunction('smarty_import', [self::class, 'import'], ['needs_context' => true]),
+            new TwigFunction('smarty_block_vars', [self::class, 'blockVars'], ['needs_context' => true]),
             new TwigFunction('smarty_php', static fn (string $fn, ...$args) => $fn(...$args)),
             new TwigFunction('smarty_static', [self::class, 'callStatic']),
             new TwigFunction('smarty_constant', static fn (string $what) => constant(self::resolveClass($what))),
@@ -659,6 +691,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             'smarty_escape' => [self::class, 'escape'],
             'smarty_date_format' => [self::class, 'dateFormat'],
             'smarty_capitalize' => [self::class, 'capitalize'],
+            'smarty_default' => static fn ($v, $default = '') => $v === null || $v === '' ? $default : $v, // Twig's default replaces false & [], too
             'truncate' => [self::class, 'truncate'],
             'regex_replace' => [self::class, 'regexReplace'],
             'spacify' => static fn ($s, $c = ' ') => implode((string)$c, mb_str_split((string)$s)),
@@ -684,6 +717,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         $filters = [];
         foreach ($map as $name => $cb) {
             $filters[] = new TwigFilter($name, $cb, match ($name) {
+                'smarty_default' => ['node_class' => SmartyTwigDefaultFilter::class],
                 'debug_print_var' => ['is_safe' => ['html']],
                 'smarty_escape' => ['is_safe_callback' => static function (Node $args): array {
                     foreach ($args as $type) { // only the html types are safe
@@ -716,9 +750,12 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         if ($cb = SmartyTwig::plugin('modifiercompiler', $name)) { // returns PHP code, so: compile it once & run it
             static $compiled = [];
             $a = array_merge([$value], $args);
-            $fn = $compiled[$name . count($a)] ??= eval('return static function (array $a) { return ' . $cb(array_map(static fn ($i) => "\$a[$i]", array_keys($a)), SmartyTwig::last()) . '; };');
+            [$fn, $compiler] = $compiled[$name . count($a)] ??= [
+                eval('return static function (array $a) { return ' . $cb(array_map(static fn ($i) => "\$a[$i]", array_keys($a)), $compiler = new SmartyTwigCompiler()) . '; };'),
+                $compiler,
+            ];
 
-            return $fn($a);
+            return $compiler->raw ? new Markup((string)$fn($a), 'UTF-8') : $fn($a);
         }
         throw new SmartyTwigException("Smarty modifier plugin '$name' not found");
     }
@@ -796,8 +833,30 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         $context['_smarty_import'] = self::$exportId;
     }
 
-    public static function arraySet($array, array $path, $value): array
+    /** Smarty has one scope per template, Twig has one per block: remember the variables at the end of a block, get them after it. */
+    public static function blockVars(array &$context, string $block, ?array $vars = null): void
     {
+        if ($vars !== null) {
+            self::$blockVars[$block] = $vars + (self::$blockVars[$block] ?? []);
+
+            return;
+        }
+        $context = (self::$blockVars[$block] ?? []) + $context;
+        unset(self::$blockVars[$block]);
+    }
+
+    public static function arraySet($array, array $path, $value)
+    {
+        if ($array instanceof ArrayAccess) { // {$object.key = 1}
+            $key = array_shift($path);
+            if (!$path) {
+                $array[$key] = $value;
+            } elseif (($array[$key] ?? null) instanceof ArrayAccess) {
+                self::arraySet($array[$key], $path, $value);
+            }
+
+            return $array;
+        }
         $array = (array)($array ?? []);
         $ref = &$array;
         foreach ($path as $key) {
@@ -820,7 +879,11 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     /** the index list of {section loop= start= step= max= show=} */
     public static function section($loop, array $o = []): array
     {
-        $n = is_countable($loop) ? count($loop) : max(0, (int)(string)($loop ?? 0));
+        $n = match (true) { // exactly like Smarty: it doesn't count objects
+            is_array($loop) => count($loop),
+            is_object($loop) && !$loop instanceof Markup => 1,
+            default => max(0, (int)(string)($loop ?? 0)),
+        };
         $step = (int)($o['step'] ?? 1) ?: 1;
         if (!($o['show'] ?? true)) {
             return [];
@@ -936,7 +999,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         $charset = $charset ?: 'UTF-8';
 
         return match ($type) {
-            'html' => htmlspecialchars($s, ENT_QUOTES, $charset, $double),
+            'html', 'force' => htmlspecialchars($s, ENT_QUOTES, $charset, $double),
             'htmlall' => htmlentities(mb_convert_encoding($s, 'UTF-8', $charset), ENT_QUOTES, 'UTF-8', $double),
             'url' => rawurlencode($s),
             'urlpathinfo' => str_replace('%2F', '/', rawurlencode($s)),
@@ -1014,13 +1077,13 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     public static function truncate($s, $length = 80, $etc = '...', $breakWords = false, $middle = false): string
     {
         $s = (string)$s;
-        $length = (int)$length;
-        if ($length === 0) {
+        if ($length === 0 || $s === '') {
             return '';
         }
-        if (mb_strlen($s) <= $length) {
+        if (!(mb_strlen($s) > $length)) { // no, that's not the same as "<=" if $length is true or 'foo'
             return $s;
         }
+        $length = (int)$length;
         $length -= min($length, mb_strlen((string)$etc));
         if ($middle) {
             return mb_substr($s, 0, intdiv($length, 2)) . $etc . mb_substr($s, -intdiv($length, 2), $length);
@@ -1368,7 +1431,12 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     /** @internal calls the block plugin; $content is null for the opening tag */
     public static function callBlock(array &$context, string $name, array $params, $content, bool &$repeat): string
     {
-        $cb = $name === 'textformat' ? static fn ($p, $c) => $c === null ? null : self::textformat($p, $c) : SmartyTwig::plugin('block', $name);
+        $cb = $name === 'textformat' ? static function ($p, $c, $tpl) {
+            $text = $c === null ? '' : self::textformat($p, $c);
+            isset($p['assign']) && $c !== null && $tpl->assign($p['assign'], $text);
+
+            return isset($p['assign']) ? '' : $text;
+        } : SmartyTwig::plugin('block', $name);
         if ($cb === null && str_contains($name, '->')) {
             [$o, $m] = explode('->', $name);
             $cb = [SmartyTwig::last()->getRegisteredObject($o), $m];
@@ -1445,7 +1513,7 @@ class SmartyTwigStripParser extends AbstractTokenParser
         $body = $this->parser->subparse(fn (Token $t) => $t->test('end' . $this->tag), true);
         $this->parser->getStream()->expect(Token::BLOCK_END_TYPE);
         if ($this->tag === 'strip') {
-            return new Nodes([$this->strip($body)], $token->getLine());
+            return new Nodes([self::strip($body)], $token->getLine());
         }
         $wrapper = new Nodes([$body], $token->getLine());
         $wrapper->setAttribute('nostrip', true);
@@ -1453,15 +1521,17 @@ class SmartyTwigStripParser extends AbstractTokenParser
         return $wrapper;
     }
 
-    private function strip(Node $node): Node
+    public static function strip(Node $node): Node
     {
         if ($node instanceof TextNode) {
             $node->setAttribute('data', SmartyTwigExtension::stripText($node->getAttribute('data')));
+        } elseif ($node instanceof BlockReferenceNode) {
+            $node->setAttribute('strip', true); // the content is somewhere else, see SmartyTwigStripVisitor
         } elseif ($node->hasAttribute('nostrip')) {
             return $node;
         }
         foreach ($node as $child) {
-            $this->strip($child);
+            self::strip($child);
         }
 
         return $node;
@@ -1470,6 +1540,35 @@ class SmartyTwigStripParser extends AbstractTokenParser
     public function getTag(): string
     {
         return $this->tag;
+    }
+}
+
+/** {% strip %}{% block foo %}...{% endblock %}{% endstrip %} */
+class SmartyTwigStripVisitor implements NodeVisitorInterface
+{
+    private array $blocks = [];
+
+    public function enterNode(Node $node, Environment $env): Node
+    {
+        if ($node instanceof ModuleNode) {
+            $this->blocks = [];
+        } elseif ($node instanceof BlockReferenceNode && $node->hasAttribute('strip')) {
+            $this->blocks[$node->getAttribute('name')] = true;
+        } elseif ($node instanceof BlockNode && isset($this->blocks[$node->getAttribute('name')])) {
+            SmartyTwigStripParser::strip($node->getNode('body'));
+        }
+
+        return $node;
+    }
+
+    public function leaveNode(Node $node, Environment $env): ?Node
+    {
+        return $node;
+    }
+
+    public function getPriority(): int
+    {
+        return -10;
     }
 }
 
@@ -1524,9 +1623,10 @@ class SmartyTwigJumpParser extends AbstractTokenParser
 
     public function parse(Token $token): Node
     {
+        $levels = $this->parser->getStream()->nextIf(Token::NUMBER_TYPE);
         $this->parser->getStream()->expect(Token::BLOCK_END_TYPE);
 
-        return new SmartyTwigJumpNode([], ['kind' => $this->kind, 'label' => null], $token->getLine());
+        return new SmartyTwigJumpNode([], ['kind' => $this->kind, 'levels' => $levels ? (int)$levels->getValue() : 1, 'label' => null, 'targets' => []], $token->getLine());
     }
 
     public function getTag(): string
@@ -1540,8 +1640,15 @@ class SmartyTwigJumpNode extends Node
 {
     public function compile(Compiler $compiler): void
     {
+        foreach ($this->getAttribute('targets') as $names) { // leave the inner loops: that's what Twig does after a loop
+            $compiler->write("\$_parent = \$context['_parent'];\n");
+            foreach (['_seq', '_key', '_parent', '_iterated', 'loop', ...$names] as $name) {
+                $compiler->write('unset($context[')->string($name)->raw("]);\n");
+            }
+            $compiler->write("\$context = array_intersect_key(\$context, \$_parent) + \$_parent;\n");
+        }
         if ($this->getAttribute('kind') === 'break') {
-            $compiler->write("\$context['_iterated'] = true;\n")->write("break;\n"); // _iterated: a {% break %} must not run the {% else %} branch
+            $compiler->write("\$context['_iterated'] = true;\n")->write('break ' . $this->getAttribute('levels') . ";\n"); // _iterated: a {% break %} must not run the {% else %} branch
         } else {
             $compiler->write('goto ' . $this->getAttribute('label') . ";\n");
         }
@@ -1566,9 +1673,10 @@ class SmartyTwigLoopVisitor implements NodeVisitorInterface
     public function enterNode(Node $node, Environment $env): Node
     {
         if ($node instanceof ForNode) {
-            $this->labels[] = ['smarty_continue_' . ++$this->n, false];
+            $this->labels[] = ['smarty_continue_' . ++$this->n, false, [$node->getNode('key_target')->getAttribute('name'), $node->getNode('value_target')->getAttribute('name')]];
         } elseif ($node instanceof SmartyTwigJumpNode) {
-            $i = count($this->labels) - 1;
+            $i = count($this->labels) - $node->getAttribute('levels');
+            $node->setAttribute('targets', array_column(array_reverse(array_slice($this->labels, max(0, $i + 1))), 2));
             if ($i < 0) {
                 throw new Twig\Error\SyntaxError('{% ' . $node->getAttribute('kind') . ' %} outside of a loop.', $node->getTemplateLine());
             }
@@ -1597,5 +1705,16 @@ class SmartyTwigLoopVisitor implements NodeVisitorInterface
     public function getPriority(): int
     {
         return 0;
+    }
+}
+
+/** like the default filter of Twig: no error for undefined variables if strict_variables is enabled */
+class SmartyTwigDefaultFilter extends FilterExpression
+{
+    #[FirstClassTwigCallableReady]
+    public function __construct(Node $node, TwigFilter $filter, Node $arguments, int $lineno)
+    {
+        $node->hasAttribute('ignore_strict_check') && $node->setAttribute('ignore_strict_check', true);
+        parent::__construct($node, $filter, $arguments, $lineno);
     }
 }

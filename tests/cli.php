@@ -86,6 +86,26 @@ $php = "$tmp/notes-out/load.php";
 file_put_contents($php, '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php'; \$s = new Smarty(); \$s->enableSecurity('My_Policy');\nclass My_Policy extends Smarty_Security { public \$php_functions = []; }\nclass R extends Smarty_Resource_Custom { protected function fetch(\$name, &\$source, &\$mtime) {} }\n\$s->registerResource('db', new R()); echo 'loaded';");
 $check(shell_exec('php ' . escapeshellarg($php) . ' 2>&1') === 'loaded', 'classes which extend Smarty_Security & Co. can be loaded', (string)shell_exec('php ' . escapeshellarg($php) . ' 2>&1'));
 
+// Smarty 5
+$five = ['index.php' => "<?php\nrequire 'vendor/autoload.php';\n\$s = new \\Smarty\\Smarty();\n\$s->escape_html = true;\n\$s->addPluginsDir(__DIR__ . '/plugins');\n\$s->assign('a', '<a>');\n\$s->assign('t', \"Delete '%s'?\");\n\$s->display('a.tpl');\n",
+    'plugins/modifiercompiler.shout.php' => "<?php\nfunction smarty_modifiercompiler_shout(\$params, \\Smarty\\Compiler\\Template \$compiler) { \$compiler->setRawOutput(true); return 'strtoupper(' . \$params[0] . ')'; }\n",
+    'templates/a.tpl' => "{\$a}|{\$a|raw}|{\$a|escape}|{\$a|escape|upper}|{\$a|escape:'quotes'}|{\$t|escape:'javascript'|replace:'%s':\$a|escape:'force'}|{\$a|shout}|{'x;y'|split:';'|join:'+'}|{if \$a matches '/A/i'}m{/if}"];
+$d = $new('five', $five);
+[$code, $out] = $run($d, "$tmp/five-out");
+$t = $tree("$tmp/five-out");
+$expected = "&lt;a&gt;|<a>|&lt;a&gt;|&lt;A&gt;|<a>|Delete \\&#039;&lt;a&gt;\\&#039;?|<A>|x+y|m"; // = the output of Smarty 5.8
+symlink(dirname(__DIR__) . '/vendor', "$tmp/five-out/vendor");
+$html = (string)shell_exec('cd ' . escapeshellarg("$tmp/five-out") . ' && php -r ' . escapeshellarg('require "vendor/autoload.php"; require "smarty-twig/bootstrap.php"; require "index.php";') . ' 2>&1');
+$check($code === 0 && $html === $expected, 'Smarty 5: |raw, |escape and modifiercompiler plugins with $escape_html', "$html\n" . $t['templates/a.twig'] . "\n$out");
+[$code, $out] = $run($new('raw', ['templates/a.tpl' => '{$a|raw}']), "$tmp/raw-off");
+$check(file_get_contents("$tmp/raw-off/templates/a.twig") === '{{ a }}', '|raw is not needed without autoescaping', $out);
+
+// delimiters are detected, also if only some of the files use them
+$d = $new('delims', ['index.php' => "<?php\n\$smarty->left_delimiter = '<{';\n\$smarty->right_delimiter = '}>';\n", 'templates/a.tpl' => '[{$a}] {if $a}{ x: [{$b}] }{/if}{include file="b.tpl"}', 'templates/b.tpl' => '{$b}{if $b}b{/if}{$c}', 'templates/c.tpl' => '<{$a}><{if $a}>{ color: red }<{/if}><{include file="b.tpl"}>']);
+[$code, $out] = $run($d, "$tmp/delims-out");
+$t = $tree("$tmp/delims-out");
+$check(($t['templates/a.twig'] ?? '') === "[{{ a }}] {% if a %}{ x: [{{ b }}] }{% endif %}{% include 'b.twig' %}" && ($t['templates/c.twig'] ?? '') === "{{ a }}{% if a %}{ color: red }{% endif %}{% include 'b.twig' %}", 'delimiters are detected for each file', $out . "\n" . ($t['templates/a.twig'] ?? '') . "\n" . ($t['templates/c.twig'] ?? ''));
+
 // errors
 $check($run("$tmp/nope")[0] === 2 && $run($d, '--foo')[0] === 2 && $run()[0] === 2, 'wrong arguments: exit code 2');
 

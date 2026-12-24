@@ -61,9 +61,9 @@ final class SmartyScanner
                 $p = $end;
                 continue;
             }
-            if (preg_match("~\\G$L\\s*(literal|php)\\s*$R(.*?)$L\\s*/\\1\\s*$R~s", $s, $m, 0, $p)) {
+            if (preg_match("~\\G$L\\s*(literal|php)\\s*$R(.*?)$L\\s*/\\1\\s*$R~is", $s, $m, 0, $p)) {
                 $flush();
-                $add($m[1], $m[2], $p, $p + strlen($m[0]));
+                $add(strtolower($m[1]), $m[2], $p, $p + strlen($m[0]));
                 $p += strlen($m[0]);
                 continue;
             }
@@ -75,12 +75,18 @@ final class SmartyScanner
             }
             $flush();
             $end = $e + strlen($this->r);
-            $add('tag', trim(substr($s, $in, $e - $in)), $p, $end);
+            $add('tag', self::lowerName(trim(substr($s, $in, $e - $in))), $p, $end);
             $p = $end;
         }
         $flush();
 
         return $out;
+    }
+
+    /** {IF $a}, {/ForEach}: Smarty doesn't care about the case of its own tags */
+    private static function lowerName(string $tag): string
+    {
+        return preg_replace_callback('~^(?:/\s*)?(?:if|else(?:\s*if)?|foreach(?:else)?|for(?:else)?|section(?:else)?|while|include|assign|append|capture|block|function|extends|strip|literal|nocache|call|break|continue|[lr]delim|config_load|insert|eval|debug|cycle|counter)\b(?![(:.])~i', static fn ($m) => strtolower($m[0]), $tag);
     }
 
     public function isTagStart(string $s, int $p): bool
@@ -90,7 +96,7 @@ final class SmartyScanner
             return false;
         }
 
-        return !$this->autoLiteral || !ctype_space($s[$in]);
+        return !$this->autoLiteral || !preg_match('~\G(?:' . preg_quote($this->l, '~') . ')+\s~', $s, $m, 0, $p); // "{ foo" and "{{ foo" are text
     }
 
     /** Position of the closing delimiter for a tag whose content starts at $p; knows about quotes and nested tags. */
@@ -292,7 +298,7 @@ final class SmartyExpr
     public function value(bool $modifiers = true): array
     {
         $this->match('\s+');
-        if ($this->match('!(?!=)\s*|not(?:\s+|(?=\())')) {
+        if ($this->match('!(?!=)\s*|(?i:not)(?:\s+|(?=\())')) {
             return ['not', $this->value($modifiers)];
         }
         if ($m = $this->match('(\+\+|--)\$(\w+)')) {
@@ -657,6 +663,20 @@ final class SmartyExpr
             };
         }
 
-        return $this->expr();
+        $start = $this->p;
+        try {
+            $value = $this->expr();
+            if ($this->eof() || !preg_match('~[\w$`./:-]~', $this->s[$this->p]) || ctype_space($this->s[$this->p - 1])) {
+                return $value;
+            }
+        } catch (ConvertError $e) {
+        }
+        [$end, $this->p] = [$this->p, $start];
+        if ($m = $this->match('(?=[^\s"\'=]*[$`])[\w$`./:>\[\]-]+(?=\s|$)')) { // Smarty 2: value=$a$b, id=foo_$x, text=`$a``$b`
+            return (new self('"' . $m[0] . '"', $this->scan))->expr();
+        }
+        $this->p = $end;
+
+        return $value ?? throw $e;
     }
 }

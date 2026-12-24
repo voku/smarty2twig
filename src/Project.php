@@ -11,6 +11,8 @@ final class Project
     public string $left = '{';
     public string $right = '}';
     public bool $autoLiteral = true;
+    /** Smarty 5 escapes differently together with $escape_html */
+    public bool $smarty5 = false;
     /** only for verify.php: Smarty's own javascript & htmlall escaping, Twig's version is equivalent but looks different */
     public bool $exactEscape = false;
     /** @var array<string, array<string, string>> type => name => where it was found */
@@ -18,6 +20,8 @@ final class Project
     /** @var array<string, list<array{file: string, partial: string, defaults: array}>> {function name=...} */
     public array $functions = [];
     public array $exportedNames = [];
+    /** @var array<string, array<string, true>> file => captures which are used by the template that includes it */
+    public array $exportedCaptures = [];
     public string $allTemplates = '';
     public bool $usesLocale = false;
     /** @var array<string, true> names of the variables which are assigned in PHP */
@@ -36,6 +40,12 @@ final class Project
             'the output cache of Smarty is not emulated, every request renders the template'],
         ['warn', '~register_?Default(?:Template|Plugin|Config)Handler\s*\(~i', 'default handlers are ignored'],
     ];
+    /** @var array<string, string> left => right, from the PHP code */
+    private array $phpDelimiters = [];
+    /** @var array<string, array{string, string}> templates which don't use $left & $right */
+    public array $fileDelimiters = [];
+    /** @var array<string, true> names of the {block}s which assign variables for the code after them */
+    public array $blockVars = [];
     /** @var array<string, true> $smarty->registerClass() */
     public array $registeredClasses = [];
     /** directories with the project's own Smarty plugins, relative to the project */
@@ -58,7 +68,7 @@ final class Project
     private array $phpFunctions = [];
     private array $exporters = [];
     private array $basenames = [];
-    private array $cache = [];
+    public array $cache = [];
 
     private const SKIP_DIRS = ['vendor', 'node_modules', '.git', '.svn', '.hg', '.idea', 'templates_c', 'compile', 'compiled', 'smarty-twig'];
     /** plugins which are part of Smarty 2-5 */
@@ -98,6 +108,7 @@ final class Project
         foreach ($override as $k => $v) {
             $this->$k = $v;
         }
+        isset($override['left']) || $this->findDelimiters();
         $this->findRoots();
         $this->scanTemplates();
     }
@@ -157,7 +168,7 @@ final class Project
     private function scanPhp(string $file, string $src): void
     {
         $this->addPluginFile($file);
-        if (preg_match_all('~\bdefine\s*\(\s*[\'"](\w+)[\'"]|\bconst\s+(?:\w+\s+)?([A-Z_]\w*)\s*=~', $src, $m)) {
+        if (!preg_match('~(^|/)tests?/~i', $file) && preg_match_all('~\bdefine\s*\(\s*[\'"](\w+)[\'"]|\bconst\s+(?:\w+\s+)?([A-Z_]\w*)\s*=~', $src, $m)) {
             $this->constants += array_fill_keys(array_filter(array_merge($m[1], $m[2])), true);
         }
         if (preg_match_all('~\bfunction\s+&?\s*(\w+)\s*\(~', $src, $m)) {
@@ -177,8 +188,16 @@ final class Project
                 $this->plugins[$m[1]][$m[2]] = $file;
             }
         }
-        if (preg_match('~(?:left_?delimiter\s*=\s*|setLeftDelimiter\s*\(\s*)([\'"])(.+?)\1~i', $src, $l) && preg_match('~(?:right_?delimiter\s*=\s*|setRightDelimiter\s*\(\s*)([\'"])(.+?)\1~i', $src, $r)) {
-            [$this->left, $this->right] = [stripslashes($l[2]), stripslashes($r[2])];
+        if (preg_match_all('~(?:(left)|right)_?delimiter[\'"]?\s*(?:=>?|,)\s*([\'"])(.+?)\2|set(?:(Left)|Right)Delimiter\s*\(\s*([\'"])(.+?)\5~i', $src, $all, PREG_SET_ORDER)) {
+            $left = null;
+            foreach ($all as $m) {
+                $value = stripslashes(($m[6] ?? '') !== '' ? $m[6] : $m[3]);
+                if ($m[1] !== '' || ($m[4] ?? '') !== '') {
+                    $left = $value;
+                } elseif ($left !== null) {
+                    $this->phpDelimiters[$left] = $value;
+                }
+            }
         }
         if (preg_match('~auto_literal\s*=\s*false|setAutoLiteral\s*\(\s*false~i', $src)) {
             $this->autoLiteral = false;
@@ -186,6 +205,7 @@ final class Project
         if ($this->autoescape === 'off' && preg_match('~escape_html\s*=\s*true|setEscapeHtml\s*\(\s*true|default_modifiers\s*=[^;]*escape|setDefaultModifiers\s*\([^;]*escape~i', $src)) {
             $this->autoescape = 'html';
         }
+        $this->smarty5 = $this->smarty5 || preg_match('~\bSmarty\\\\Smarty\b~', $src);
         if (preg_match_all('~(?:registerClass|register_class)\s*\(\s*[\'"](\w+)[\'"]~', $src, $m)) {
             $this->registeredClasses += array_fill_keys($m[1], true);
         }
@@ -260,9 +280,11 @@ final class Project
 
     private function scanTemplates(): void
     {
-        $scanner = $this->scanner();
-        $includes = [];
+        $includes = $captures = [];
         foreach ($this->templates as $file => $src) {
+            if (preg_match_all('~\bcapture\s+(?:[^}]*?\bname\s*=\s*)?["\']?(\w+)["\']?(?=[\s}>\]])~', $src, $m)) {
+                $captures[$file] = $m[1];
+            }
             if (preg_match_all('~(?:include|extends)\b[^}]*?(?:file\s*=\s*)?["\']?([\w./-]+' . preg_quote($this->tplExt, '~') . ')~', $src, $m)) {
                 $includes[$file] = array_map('basename', $m[1]);
             }
@@ -270,9 +292,10 @@ final class Project
                 $this->exporters[basename($file)] = true;
                 $this->exportedNames = array_values(array_unique(array_filter(array_merge($this->exportedNames, $m[1], $m[2], $m[3]))));
             }
-            if (!str_contains($src, $this->left . 'function')) {
+            if (stripos($src, $this->left($file) . 'function') === false) {
                 continue;
             }
+            $scanner = $this->scanner($file);
             try {
                 $tokens = $scanner->tokenize($src);
             } catch (ConvertError) {
@@ -313,6 +336,17 @@ final class Project
             }
         }
         unset($defs);
+        foreach ($captures as $file => $names) { // {$smarty.capture.foo} is global in Smarty, so it can come from an included file
+            foreach (array_unique($names) as $name) {
+                foreach ($includes as $f => $list) {
+                    if ($f !== $file && in_array(basename($file), $list, true) && !in_array($name, $captures[$f] ?? [], true) && preg_match('~\bsmarty\.capture\.' . $name . '\b~', $this->templates[$f])) {
+                        $this->exportedCaptures[$file]["capture_$name"] = true;
+                        $this->exportedNames[] = "capture_$name";
+                        $this->exporters[basename($file)] = true;
+                    }
+                }
+            }
+        }
         do { // templates which include an exporter are exporters, too
             $n = count($this->exporters);
             foreach ($this->exporters ? $includes : [] as $file => $list) {
@@ -323,18 +357,83 @@ final class Project
         } while ($n !== count($this->exporters));
     }
 
-    public function scanner(): SmartyScanner
+    public function scanner(string $file): SmartyScanner
     {
-        return new SmartyScanner($this->left, $this->right, $this->autoLiteral);
+        [$left, $right] = $this->delimiters($file);
+
+        return new SmartyScanner($left, $right, $this->autoLiteral);
+    }
+
+    /** @return array{string, string} */
+    public function delimiters(string $file): array
+    {
+        return $this->fileDelimiters[$file] ?? [$this->left, $this->right];
+    }
+
+    public function left(string $file): string
+    {
+        return $this->delimiters($file)[0];
+    }
+
+    /**
+     * The templates know it best: every {$foo}, <{if ...}>, [{include ...}] is a vote. The delimiters in the PHP code are only
+     * a hint, because they can be constants, somewhere in a dependency, or different for some of the templates.
+     */
+    private function findDelimiters(): void
+    {
+        $pairs = $this->phpDelimiters + ['{{' => '}}', '<{' => '}>', '[{' => '}]', '<!--{' => '}-->', '<%' => '%>', '{%' => '%}', '{' => '}'];
+        uksort($pairs, static fn ($a, $b) => strlen($b) <=> strlen($a));
+        $re = [];
+        foreach ($pairs as $l => $r) {
+            [$l, $r] = [preg_quote((string)$l, '~'), preg_quote($r, '~')];
+            $re[] = "$l(?=(?:/?(?:if|else|elseif|foreach|section|include|assign|literal|capture|strip|block|extends)\b|/[a-z]\w*\s*(?=$r)|\\$[A-Za-z_])(?:(?!$l|$r).)*$r)";
+        }
+        $votes = [];
+        foreach ($this->templates as $file => $src) {
+            if (preg_match_all('~' . implode('|', $re) . '~is', $src, $m)) {
+                $votes[$file] = array_count_values($m[0]);
+            }
+        }
+        $total = [];
+        foreach ($votes as $list) {
+            foreach ($list as $l => $n) {
+                $total[$l] = ($total[$l] ?? 0) + $n;
+            }
+        }
+        if (!$total) {
+            [$this->left, $this->right] = $this->phpDelimiters ? [(string)array_key_last($this->phpDelimiters), end($this->phpDelimiters)] : ['{', '}'];
+
+            return;
+        }
+        uksort($total, static fn ($a, $b) => $total[$b] <=> $total[$a] ?: strlen((string)$a) <=> strlen((string)$b)); // [{$x}] can be a JS array, too
+        $this->left = (string)array_key_first($total);
+        $this->right = $pairs[$this->left];
+        foreach ($votes as $file => $list) { // some projects switch the delimiters for some of the templates
+            foreach (array_intersect_key($this->phpDelimiters, $list) as $l => $r) {
+                if ($l !== $this->left && (strlen($l) > strlen($this->left) || !isset($list[$this->left]))) {
+                    $this->fileDelimiters[$file] = [$l, $r];
+                }
+            }
+        }
     }
 
     // ---- convert
 
     public function convert(): void
     {
+        $first = [$this->messages, $this->unknown, $this->output];
+        $this->convertTemplates();
+        if ($this->blockVars) { // now we know which blocks pass variables to the code after them, the child templates can come last
+            [$this->messages, $this->unknown, $this->output] = $first;
+            $this->convertTemplates();
+        }
+    }
+
+    private function convertTemplates(): void
+    {
         foreach ($this->templates as $file => $src) {
             try {
-                $twig = (new TemplateConverter($this, $file, $this->scanner()))->convert($src);
+                $twig = (new TemplateConverter($this, $file, $this->scanner($file)))->convert($src);
             } catch (ConvertError $e) {
                 $this->report('error', $file, 0, 'not converted: ' . $e->getMessage());
                 continue;
@@ -360,6 +459,38 @@ final class Project
     public function isConstant(string $name): bool
     {
         return isset($this->constants[$name]) || (preg_match('~^[A-Z][A-Z0-9]*_?[A-Z0-9_]*$~', $name) && defined($name));
+    }
+
+    public function isKnownPlugin(string $name): bool
+    {
+        return isset($this->plugins['function'][$name]) || isset($this->plugins['block'][$name]) || isset($this->plugins['compiler'][$name]) || isset($this->functions[$name]);
+    }
+
+    /** is there a parent or child (see {extends}) of $file which reads that variable? */
+    public function isReadInFamily(string $re, string $file): bool
+    {
+        $family = &$this->cache['family'];
+        if ($family === null) {
+            $id = static fn (string $name) => basename($name);
+            $family = [];
+            foreach ($this->templates as $f => $src) {
+                $l = preg_quote($this->left($f), '~');
+                if (preg_match("~{$l}extends\s+(?:file\s*=\s*)?[\"']?([^\"'\s]+)~i", $src, $m)) {
+                    [$a, $b] = [$family[$id($f)] ?? $id($f), $family[$id($m[1])] ?? $id($m[1])];
+                    foreach ($family as $k => $v) {
+                        $v === $b && $family[$k] = $a;
+                    }
+                    $family[$id($f)] = $family[$id($m[1])] = $a;
+                }
+            }
+        }
+        $mine = $family[basename($file)] ?? null;
+        if ($mine === null) {
+            return false;
+        }
+        $this->cache[$re] ??= array_keys(array_filter($this->templates, static fn ($src) => (bool)preg_match("~$re~", $src)));
+
+        return array_filter($this->cache[$re], static fn ($f) => $f !== $file && ($family[basename($f)] ?? null) === $mine) !== [];
     }
 
     public function hasFunction(string $name): bool
@@ -413,7 +544,7 @@ final class Project
     {
         $path = $this->findTemplate($file, $name);
 
-        return $path !== null && !preg_match('~' . preg_quote($this->left, '~') . 'extends\b~', $this->templates[$path]) && array_intersect_key($this->includedBlocks($path), $this->overriddenBlocks()) ? $path : null;
+        return $path !== null && !preg_match('~' . preg_quote($this->left($path), '~') . 'extends\b~', $this->templates[$path]) && array_intersect_key($this->includedBlocks($path), $this->overriddenBlocks()) ? $path : null;
     }
 
     private function findTemplate(string $file, string $name): ?string
@@ -440,7 +571,7 @@ final class Project
         if (isset($parents[$file])) { // recursive templates can't be inlined
             return [];
         }
-        $l = preg_quote($this->left, '~');
+        $l = preg_quote($this->left($file), '~');
         preg_match_all("~{$l}block\s+(?:name\s*=\s*)?[\"']?([\w-]+)~", $this->templates[$file], $m);
         $blocks = array_fill_keys($m[1], true);
         preg_match_all("~{$l}include\s+(?:file\s*=\s*)?[\"']?([\w./:-]+)~", $this->templates[$file], $m);
@@ -462,9 +593,9 @@ final class Project
     {
         $blocks = &$this->cache['overridden'];
         if ($blocks === null) {
-            $l = preg_quote($this->left, '~');
             $blocks = [];
-            foreach ($this->templates as $src) {
+            foreach ($this->templates as $f => $src) {
+                $l = preg_quote($this->left($f), '~');
                 if (preg_match("~{$l}extends\b~", $src) && preg_match_all("~{$l}block\s+(?:name\s*=\s*)?[\"']?([\w-]+)~", $src, $m)) {
                     $blocks += array_fill_keys($m[1], true);
                 }
@@ -485,8 +616,8 @@ final class Project
     /** is there a template which extends $file and has the same block (without append, prepend) ? */
     public function isOverridden(string $file, string $block): bool
     {
-        $l = preg_quote($this->left, '~');
         foreach ($this->templates as $f => $src) {
+            $l = preg_quote($this->left($f), '~');
             if ($f !== $file && preg_match("~{$l}extends\b[^\n]*\b" . preg_quote(basename($file), '~') . '~', $src)
                 && preg_match("~{$l}block\s+(?:name\s*=\s*)?[\"']?" . preg_quote($block, '~') . '\b(?![^\n]*\b(?:append|prepend)\b)~', $src)) {
                 return true;
@@ -617,7 +748,10 @@ final class Project
         foreach (['Smarty_Security', 'Smarty_Resource', 'Smarty_Resource_Custom', 'Smarty_CacheResource', 'Smarty_CacheResource_Custom', 'Smarty_CacheResource_KeyValueStore'] as \$alias) {
             class_exists(\$alias, false) || class_alias(SmartyTwigStub::class, \$alias); // no function, but classes which extend them can be loaded
         }
-        foreach (['SmartyException', 'SmartyCompilerException', 'Smarty\\Exception'] as \$alias) {
+        foreach (['Smarty_Internal_TemplateCompilerBase', 'Smarty_Internal_SmartyTemplateCompiler', 'Smarty\\Compiler\\BaseCompiler', 'Smarty\\Compiler\\Template'] as \$alias) {
+            class_exists(\$alias, false) || class_alias(SmartyTwigCompiler::class, \$alias);
+        }
+        foreach (['SmartyException', 'SmartyCompilerException', 'Smarty\\Exception', 'Smarty\\CompilerException'] as \$alias) {
             class_exists(\$alias, false) || class_alias(SmartyTwigException::class, \$alias);
         }
 

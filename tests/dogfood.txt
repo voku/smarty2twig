@@ -1,0 +1,814 @@
+{foreach $arr AS $x}{$x}{/foreach}
+---
+{foreach $m AS $k => $v}{$k}{/foreach}
+---
+{FOREACH $arr as $x}{$x}{/FOREACH}
+---
+{if NOT $z}1{/if}
+---
+{if $a AND NOT $z}1{/if}{if $a Or $z}2{/if}
+---
+{assign var="x" value="`$s``$a`"}{$x}
+---
+{if TRUE}1{/if}{if NULL}2{/if}{$a|default:NULL}
+---
+{IF $a}1{ELSE}2{/IF}
+---
+{if NOT $a}1{else}2{/if}
+---
+{if $a AND NOT $a}1{else}2{/if}
+---
+{if $a IS NOT ODD}1{else}2{/if}
+---
+{if $a Is Div By 2}1{else}2{/if}
+---
+{if $a GT 0}1{else}2{/if}
+---
+{if $a MOD 2}1{else}2{/if}
+---
+{if !$a XOR $a}1{else}2{/if}
+---
+{if $o INSTANCEOF Ob}1{else}2{/if}
+---
+{if $o instanceof Ob}1{else}2{/if}
+---
+{if $f|default:true}1{else}2{/if}
+---
+{$f|default:'x'}
+---
+{$empty|default:'x'|@count}
+---
+{assign var=q value=$f|default:true}{if $q}1{else}2{/if}
+---
+{include file='c/i.tpl' show=$f|default:true}
+>>> c/i.tpl
+{if $show}1{else}2{/if}
+---
+{foreach $empty|default:[1,2] as $x}{$x}{/foreach}
+---
+{$m.f|default:'x'}{$z|default:'x'}
+---
+{$undef|default:$f|default:'y'}
+---
+{block name=a}{$v = 1}{/block}{block name=b}{$v}{/block}
+---
+{block name=a}{assign var=v value=1}{/block}{$v}
+---
+{$v=0}{block name=a}{if $a}{$v = 1}{/if}{/block}{$v}{block name=b}{$v=$v+1}{/block}{$v}
+---
+{extends file='c/p.tpl'}{block name=a}{$v='child'}{/block}
+>>> c/p.tpl
+{block name=a}{$v='parent'}{/block}{block name=b}[{$v}]{/block}
+---
+{block name=a}{block name=b}{$v = 5}{/block}{$v}{/block}{$v}
+---
+{foreach $arr as $x}{block name=a}{$v=$v|default:0+$x}{/block}{/foreach}{$v}
+---
+{block name=a}{capture name=c}cap{/capture}{/block}{$smarty.capture.c}
+---
+{block name=a}{append var=l value=1}{append var=l value=2}{/block}{$l|@count}
+---
+{capture name=c assign=size}{6}{/capture}{if $size > 1}a{/if}{if $size == 6}b{/if}{if $size === '6'}c{/if}{$size+1}{if $size}d{/if}{if !$size}e{/if}
+---
+{capture assign=k}a{/capture}{$m.$k}{$m[$k]}{$k|@strlen}{if $k|is_string}s{/if}{if in_array($k, ['a','b'])}in{/if}
+---
+{assign var=l value=""}{append var=l value=1}{$l|@count}
+---
+{$l = 'x'}{$l[] = 1}{$l|@count}
+---
+{capture append=l}a{/capture}{capture append=l}b{/capture}{", "|implode:$l}
+---
+{$l = false}{capture append=l}a{/capture}{$l|@count}
+---
+{capture assign=k}3{/capture}{for $i=1 to $k}{$i}{/for}{section name=z loop=$k}{$smarty.section.z.index}{/section}
+---
+{capture assign=k}{/capture}{if $k === ''}y{/if}{if $k == ''}z{/if}{if isset($k)}i{/if}{if $k eq "a"}{/if}{if $k != 0}n{/if}
+---
+{capture assign=k}5{/capture}{$k*2}{$k/2}{$k%2}{-$k}{if $k is even}e{else}o{/if}{if $k is div by 5}5{/if}
+---
+{capture assign=k}5{/capture}{$x = $k}{if $x > 4}g{/if}{if $x > $k-1}h{/if}{if 4 < $k and $k <= 5}i{/if}
+---
+{foreach from=$arr item=a}{$smarty.foreach.late.index}{/foreach}{foreach from=$arr item=a name=late}{/foreach}
+---
+{foreach from=$arr item=b name=outer}{foreach from=$arr item=a}{$smarty.foreach.late.index}-{/foreach}{/foreach}{foreach from=$arr item=a name=late}{/foreach}
+---
+{section name=c loop='abc'}x{/section}{section name=c loop='2x'}y{/section}{section name=c loop=true}z{/section}{section name=c loop=$undef}q{/section}{section name=c loop=$o}o{/section}
+---
+{section start=1 name=blocks loop=3}{assign var=x value=$smarty.section.blocks.index}{section name=cols loop=$arr[$x]}c{/section}|{/section}
+---
+{block name=b append}x{/block}{block name=c prepend}y{/block}
+---
+{if $a === YESS}1{else}2{/if}{if 'YESS' === YESS}3{/if}{$smarty.const.UNKNOWN_CONST}|
+---
+{if 'E_ALL' === E_ALL}1{else}2{/if}{$smarty.const.E_ALL}
+---
+{assign var=x value=FOOBAR}{$x}{$x|cat:BAZ}{html_options options=$arr selected=FOO}
+---
+{capture assign=bp}1{/capture}{foreach from=$arr item=a}{if $a > 1}{capture assign=bp}{$a}{/capture}{/if}{/foreach}{$bp}
+---
+{foreach from=$arr item=a}{if $a == 1}{capture assign=bp}xs{/capture}{/if}{if $a == 2}{$bp}{/if}{/foreach}
+---
+{foreach from=$arr item=a}{if $a == 1}{assign var=bp value=xs}{else}{$bp}{/if}{/foreach}
+---
+{foreach from=$arr item=a name=l}{/foreach}{$smarty.foreach.l.index}|{$smarty.foreach.l.iteration}|{$smarty.foreach.l.first}|{$smarty.foreach.l.last}|{$smarty.foreach.l.total}
+---
+{foreach from=$empty item=a name=l}{/foreach}{$smarty.foreach.l.index}|{$smarty.foreach.l.iteration}|{$smarty.foreach.l.first}|{$smarty.foreach.l.last}|{$smarty.foreach.l.total}
+---
+{foreach $arr as $a}{/foreach}{$a@index}|{$a@iteration}|{if $a@first}f{/if}|{if $a@last}l{/if}|{$a@total}
+---
+{section name=l loop=3}{/section}{$smarty.section.l.index}|{$smarty.section.l.iteration}|{$smarty.section.l.total}|{$smarty.section.l.rownum}|{$smarty.section.l.first}|{$smarty.section.l.last}
+---
+{include file='string:a{$undef}b{$z}'}{include file='eval:x{$z}'}{include file="string:{$html}"}
+---
+{include file="string:$tplsrc"}
+---
+{if $a}{assign var=q value=1}{/if}{include file='c/x.tpl' q=$q}{$q}
+>>> c/x.tpl
+{$q}{assign var=q value=5}{$q}
+---
+{!empty($a)}|{empty($a)}|{!$a}|{!empty(foo)}|{isset($a)}|{$a > 0}|{!$undef}
+---
+{capture append=h}{strip}
+  <a>
+  {block name=x}
+     <b>
+  {/block}
+     <c>
+{/strip}{/capture}{foreach $h as $q}{$q}{/foreach}
+---
+{strip}
+  <a>
+  {if $a}
+     <b content="{block name=x}y{/block}">
+     <c>
+  {/if}
+  {foreach $arr as $x}
+     <i>
+     <j>
+  {/foreach}
+{/strip}
+---
+{strip}
+  <a title="{$a}">
+  <b title="{$a}">
+  <b title="{$a}" />
+
+  text {$a}
+  text
+  {$a}
+  x
+{/strip}
+---
+{math equation="x+1" x=$a assign=q}{$q}{strip}
+ {$q}
+ {assign var=z value=1}
+   foo
+ bar
+{/strip}
+---
+{"abcdef"|truncate:$undef}|{"abcdef"|truncate:$undef:'…'}
+---
+{"abcdef"|truncate:false}|{"abcdef"|truncate:true}
+---
+{"abcdef"|truncate:'3':''}|{"abcdef"|truncate:'3'}|{"abcdef"|truncate:0}|{"abcdef"|truncate:'0'}
+---
+{"abcdef"|truncate:'x'}
+---
+{"abcdef"|truncate:-1}|{"abcdef"|truncate:3:$undef}|{"abcdef"|truncate:4:''}|{"ab cdef"|truncate:4:'':false:true}
+---
+a{{ $z }}b
+---
+a{{$z}}b
+---
+a{ {$z} }b{{{$z}}}
+---
+{literal}{{ $z }}{/literal}
+---
+{section name=loop loop=3}{$smarty.section.loop.index}{$arr[loop]}{/section}
+---
+{foreach from=$arr item=loop}{$loop}{/foreach}
+---
+{assign var=loop value=5}{foreach from=$arr item=x}{$loop}{$x}{/foreach}
+---
+{foreach from=$arr item=x}{assign var=loop value=$x}{$loop}{/foreach}{$loop}
+---
+{foreach from=$arr item=x name=loop}{$smarty.foreach.loop.index}{/foreach}
+---
+{foreach $arr as $x}{/foreach}{$x}
+---
+{foreach $arr as $k => $x}{if $x == 1}{break}{/if}{/foreach}{$k}{$x}
+---
+{foreach $empty as $x}{/foreach}[{$x}]
+---
+{$x = 5}{foreach $empty as $x}{/foreach}[{$x}]
+---
+{foreach $arr as $y}{foreach $arr as $x}{/foreach}{/foreach}{$x}{$y}
+---
+{foreach $arr as $y}{foreach $arr as $x}{/foreach}{$x}{/foreach}
+---
+{foreach $arr as $x}{foreach $arr as $x}{/foreach}{$x}{/foreach}{$x}
+---
+{for $i=1 to 3}{/for}{$i}
+---
+{for $i=1 to 3}{if $i==2}{break}{/if}{/for}{$i}
+---
+{for $i=3 to 1 step -1}{/for}{$i}
+---
+{if $a}{foreach $arr as $x}{/foreach}{/if}{$x}{foreach $arr as $y}{/foreach}{$y}{$x}
+---
+{capture assign=c}{foreach $arr as $x}{/foreach}{/capture}{$x}
+---
+{strip} {foreach $arr as $x} a {/foreach} {$x} {/strip}
+---
+{foreach $arr as $y}{if $y == 3}{foreach $arr as $x}{/foreach}{/if}{if $x == 2}!{/if}{/foreach}
+---
+{foreach $arr as $x}{$x}{foreachelse}none{/foreach}{if $x}y{/if}
+---
+{while $i < 3}{$i = $i+1}{/while}{$i}
+---
+{foreach $arr as $item}{foreach $arr as $sub}{$item}{/foreach}{/foreach}{foreach $arr as $item}{$item}{/foreach}
+---
+{foreach $arr as $x}{/foreach}{foreach $m as $x}{/foreach}{$x}
+---
+{$a}{foreach $arr as $a}{/foreach}{$a}
+---
+{foreach $arr as $x}{/foreach}{foreach $m as $x}{$x}{/foreach}{$x}{foreach $m as $x}{$x}{/foreach}{$x}
+---
+{foreach $m as $k => $x}{/foreach}{$k}
+---
+{foreach $m as $kk => $x}{/foreach}{$kk}{foreach $arr as $kk}{/foreach}{$kk}
+---
+{foreach from=$arr item=x}{/foreach}{foreach from=$m item=y key=x}{/foreach}{$x}{$y}
+---
+{foreach $arr as $x}{foreach $m as $k => $y}{if $k}{$x}{/if}{/foreach}{$k}{/foreach}
+---
+{foreach $arr as $x}{$x@index}{if $x@first}f{/if}{/foreach}{$x}{$x@total}
+---
+{foreach $arr as $x}{foreach $m as $y}{$x@index}{$y@iteration}{/foreach}{/foreach}{$x}{$y}
+---
+{for $i=20;$i<22;$i++}{foreach ['a','b'] as $a}{foreach [1,2,3,4,5] as $j}{if $j == 3}{break 2}{/if}{$a}{$j}{/foreach}{/foreach}for{$i}{/for}
+---
+{for $i=20;$i<22;$i++}{foreach ['a','b'] as $a}{foreach [1,2,3,4,5] as $j}{if $j == 3}{continue 2}{/if}{$a}{$j}{/foreach}{/foreach}for{$i}{/for}
+---
+{for $i=20;$i<22;$i++}{foreach ['a','b'] as $a}{foreach [1,2,3,4,5] as $j}{if $j == 3}{continue 3}{/if}{$a}{$j}{/foreach}{/foreach}for{$i}{/for}
+---
+{foreach [1,2,3] as $a}{$a@index}{foreach [1,2,3] as $b}{foreach [4,5] as $c}{if $a==2}{continue 3}{/if}{if $c==5 && $b == 2}{break 2}{/if}{$a}{$b}{$c}{$a@index}{$b@last} {/foreach}{foreachelse}E{/foreach}[{$a@iteration}{$a@last}]{/foreach}{$a}
+---
+{foreach [1,2] as $a}{while true}{foreach [1,2] as $b}{if $b==2}{break 2}{/if}{$b}{/foreach}{/while}{$a}{/foreach}
+---
+{capture name='test'}hello{/capture}{include 'c/inc.tpl'}-->{$smarty.capture.test2}<--
+>>> c/inc.tpl
+{capture name='test2'}hello2 {$smarty.capture.test}{/capture}
+---
+{textformat assign=foo}hello world{/textformat}[{$foo}]
+---
+{strip}
+ a
+ {if $a}
+   b
+ {/if}
+ c
+---
+{if $a}{strip}
+  a
+{/if}
+  b
+{/strip}
+  c
+---
+{extends file='c/pp.tpl'}
+{strip}
+{block name='b'}
+ x
+  {block name=n}
+    y
+  {/block}
+{/block}
+{block name='c'}
+ x
+{/block}
+{/strip}
+>>> c/pp.tpl
+{block name=b}{/block}|{block name=c}{/block}
+---
+{textformat wrap=5}hello world{/textformat|upper|cat:'x'}
+---
+{for $i=3 to 1}x{forelse}none{/for}{$i}
+---
+{$i = 7}{for $i=$b to 5 step 2}{$i}{/for}{$i}
+---
+{$i = 7}{for $i=1 to 5}{if $i == 3}{break}{/if}{/for}{$i}{foreach $arr as $i}{/foreach}{$i}
+---
+{for $i=0; $i<3; $i++}{if $i==1}{continue}{/if}{$i}{/for}{$i}
+---
+{for $i=1 to 9 max=2}{$i}{/for}{$i}
+---
+{foreach $arr as $x}{for $i=1 to 2}{$i}{/for}{$i}{/foreach}{$i}
+---
+{$x = 5}{foreach $arr as $x}{$x = 9}{/foreach}{$x}{foreach $arr as $y}{$y = 9}{/foreach}{$y}
+---
+{textformat}hello world{/textformat} [{$a}]
+---
+{$list = [{$a}, {$b}]}{$list|@count}[{$a}]{"{$a}"}
+---
+{if $a EQ 1}1{/if}{if $a NEQ 2}2{/if}{if $a IS ODD}3{/if}
+---
+{fn nocache a=1}{bl nocache}x{/bl}
+---
+{textformat}x{/textformat|upper|cat:'<y>'}{textformat assign=q}x{/textformat}{$q}
+---
+a
+{include file="c/a.tpl"}
+>>> c/a.tpl
+{* c *}
+{literal}
+<b>
+{/literal}
+---
+a
+{include file="c/a.tpl"}
+>>> c/a.tpl
+{* c *}
+
+{literal}
+<b>
+{/literal}
+---
+{* c *}
+
+{literal}
+<b>
+{/literal}
+---
+{* c *}
+{* d *}
+
+<b>
+---
+{literal}
+<b>
+{/literal}
+---
+{* c *}{literal}
+<b>
+{/literal}
+---
+{* c *}
+{if $a}
+<b>
+{/if}
+---
+{* c *}
+{$a}
+<b>
+---
+{* c *}
+
+{if $a}
+  <b>
+{/if}
+---
+{* c *}
+
+{$a}
+---
+{* c *}
+
+
+{$a}
+---
+
+{if $a}
+  <b>
+{/if}
+---
+
+
+{$a}
+---
+{* c *}
+
+  <b>
+---
+{* c *}{* d *}
+
+{if $a}x{/if}
+---
+{* c *}
+{* d *}
+
+{if $a}x{/if}
+---
+{* c *}
+{* d *}
+
+{$a}
+---
+{strip}
+ <p>
+ {strip}
+  <i>
+  a
+ {/strip}
+ <b>
+ <u>
+ {if $a}
+   x
+ {/if}
+{/strip}
+<b>
+ <u>
+---
+{strip}
+ <p>
+ {strip}
+  <i>
+  a
+ {/strip}
+ <b>
+ {strip}
+   x
+   y
+ {/strip}
+ <b>
+ c
+{/strip}
+<b>
+ <u>
+---
+{strip} <p>{strip}x{/strip}{/strip}
+ c
+---
+
+{if $a}
+  <b>
+{/if}{$s|replace:'a':'b'}
+---
+
+{if $a}
+  <b>{html_options options=$arr}
+{/if}
+---
+
+{if $a}
+  <b>{$s|regex_replace:'/a/':'b'}
+{/if}
+---
+
+{if $a}
+  <b>{$s|capitalize}{$s|escape}{$s|truncate:5}
+{/if}
+---
+
+{if $a}
+  <b>{foreach $arr as $x}{$x}{/foreach}{include file='string:x'}
+{/if}
+---
+
+<b>{foreach $arr as $x}{$x}{/foreach}{block name=x}a{/block}
+---
+
+{extends file='c/x.tpl'}
+{block name=x}a{/block}
+>>> c/x.tpl
+
+<b>{block name=x}b{/block}
+---
+
+<b>{function name=foo}x{/function}{foo}{foo}
+---
+
+<b>{counter}
+---
+
+<b>{assign var=x value=1 nocache}{$x}
+---
+{block name=a}
+  {block name=b}
+    x
+  {/block}
+  y
+{/block}
+z
+---
+{extends file='c/p.tpl'}
+{block name=a}
+  {block name=b}
+    x
+  {/block}
+  y
+{/block}
+>>> c/p.tpl
+{block name=a}{/block}
+z
+---
+{extends file='c/p.tpl'}
+{block name=b}
+  {$a}
+{/block}
+>>> c/p.tpl
+{block name=a}
+  {block name=b}
+    x
+  {/block}
+  y
+{/block}
+z
+---
+{extends file='c/p.tpl'}
+{block name=b}
+  {if $a}Q{/if}
+{/block}
+>>> c/p.tpl
+{block name=a}
+  {block name=b}
+    x
+  {/block}
+  y
+{/block}
+z
+---
+{extends file='c/p.tpl'}
+{block name=b}
+
+{/block}
+>>> c/p.tpl
+{block name=a}
+  {block name=b}
+    x
+  {/block}
+  y
+{/block}
+z
+---
+{* c *}
+
+{* d *}
+
+{if $a}
+{* e *}
+<div>{/if}
+---
+a
+  {include file='c/a.tpl'}
+>>> c/a.tpl
+{* c *}
+
+{* d *}
+
+{if $a}
+{* e *}
+<div>{/if}
+---
+{* c *}
+
+{* d *}
+
+{if $z}
+x
+{/if}
+{* e *}
+<div>
+---
+{* c *}
+
+{* d *}
+
+{if $z}
+x
+{/if}
+
+{* e *}
+<div>
+---
+{* c *}
+
+{* d *}
+
+<div>
+---
+{* c *}
+{* d *}
+
+<div>
+---
+{* c *}
+
+{* d *}
+{* d *}
+
+
+<div>
+---
+{if $a}{/if}{* c *}
+
+{* d *}
+
+{if $a}
+{* c *}
+{* d *}
+
+{/if}{* c *}
+
+<div>
+---
+{* c *}{literal}
+
+<a>{/literal}
+{* d *}
+
+{literal}
+b{/literal}
+---
+{$msg = "Really delete '%s'?"}{$msg|escape:'javascript'|replace:'%s':'a b'}{$msg|escape:'js'|cat:'<'|upper}{$j = $msg|escape:'javascript'}{$j|replace:"%s":"x"}{$j|@strlen}
+---
+{$msg = "Rülly '%s' <?>"}{$msg|escape:'htmlall'|replace:'%s':'ü'}{$h = $msg|escape:'htmlall'}{$h|@strlen}
+---
+{"`$m.k`: '%s'"|escape:'javascript'|sprintf:$k}
+---
+{fn text=$html|escape:'javascript'}{if $html|escape:'js' == 'x'}y{else}n{/if}
+---
+{"x {$html}"}|{"x $html"}|{"`$html`"}|{$v = "a {$html}"}{$v}
+---
+{"x {$html|upper}{if $a}{$html}{/if}"}
+---
+{"x {$html}{if $a}{$html}{$m.k}{/if}"}
+---
+{$v = "{if $a}{$html}{$o->name}{$arr[0]}{/if}"}{$v}
+---
+{$v = "{foreach $rows as $r}{$r.name}<b>{/foreach}"}{$v}{if $v}{$html}{/if}
+---
+{$q.x = $html}{"{if $a}{$q.x}{/if}"}
+---
+{"{if $a}{$html}{$html nofilter}{/if}" nofilter}{$html}
+---
+{"{if $a}{'<'|cat:'>'}{$a+1}{strlen($k)}{/if}"}
+---
+{strip}
+ <a>
+ {if $a}
+  <b>
+  {strip}{$s}
+   <c>
+  {/strip}
+  </b>
+  </x>
+ {/if}
+
+{/strip}
+</dl>
+
+<x>
+---
+{strip}
+ <a>
+ {if $a}
+  {foreach $arr as $x}
+   {if $x}<i>{else}<u>{/if}
+  {/foreach}
+  {strip}{$s}
+   {textformat}
+    abc
+   {/textformat}
+   {/strip}
+  </b>
+  </x>
+ {/if}
+
+{/strip}
+</dl>
+
+<x>
+---
+{strip}
+ {if $a}
+  {strip}{$s}
+   {/strip}
+  </b>
+  </x>
+ {/if}
+ {if $a}
+  <b>
+  </x>
+ {/if}
+
+{/strip}
+</dl>
+
+<x>
+---
+{strip}
+ {if $a}
+  {strip}
+   a
+  {/strip}
+  b
+  {strip}
+   c
+  {/strip}
+  d
+ {else}
+  e
+  f
+ {/if}
+ g
+ {strip}
+   h
+ {/strip}
+ i
+ {$s}
+ j
+{/strip}
+ k
+ l
+---
+{strip}
+ {foreach $arr as $x}
+  {strip} a
+   b {/strip}
+  c
+  {if $x}
+   d
+   e
+  {/if}{* foo *}
+  f {* bar *}
+  g
+ {/foreach}
+{/strip}
+ {strip}
+  h
+  i
+ {/strip}
+---
+{strip}
+ {if $a}{strip} a
+  {/if}
+  b
+  {/strip}
+  c
+ {/strip}
+ d
+---
+{strip}
+ {"a
+   b{if $a} c
+   d{/if}"}
+ {capture name=x} a
+   b {strip} c
+   d {/strip} e
+   f {/capture}
+   g
+   h {$smarty.capture.x}
+{/strip}
+---
+{strip}
+ {if $a}{strip} a
+  {/strip}
+  b
+  {literal}
+   c {
+  {/literal}
+  {textformat}
+   d
+  {/textformat}
+  e
+  {$s}
+  {$s} f
+ {/if}
+
+{/strip}
+
+ g
+---
+{strip}
+{if $a}{literal}
+ foo
+  bar
+{/literal}{/if}
+{/strip}
+---
+{strip}{textformat}{literal}
+ foo
+  bar
+{/literal}{/textformat}{/strip}
+---
+{strip}{$s}{literal}
+ foo
+  bar
+{/literal}{if $a}
+{/if}{literal}
+x{/literal}{/strip}
+---
+{strip}a{literal}
+ foo
+  bar
+{/literal}
+{literal}
+
+x{/literal}{while $z}{/while}{literal}
+y{/literal}{/strip}
+---
+{if $a}{literal}
+ foo
+{/literal}{/if}{$s}{literal}
+x{/literal}
