@@ -124,6 +124,11 @@ $d = $new('html', ['test.php' => "<?php\n\$smarty->left_delimiter = '<';\n\$smar
 $t = $tree("$tmp/html-out");
 $check(($t['templates/footer.twig'] ?? '') === "<section>x</section></BODY>\n</HTML>" && ($t['templates/b.twig'] ?? '') === '{{ b }}{% if a %}x{% endif %}', '< > as delimiters: HTML tags are kept', $out . "\n" . ($t['templates/footer.twig'] ?? '') . "\n" . ($t['templates/b.twig'] ?? ''));
 
+// broken templates: the report has the TODO, the rest still works
+$d = $new('broken', ['templates/a.tpl' => 'a{elseif $b}b{foreach $c as $x}{elseif $b}{/foreach}{else}{/if}{if $d ===}x{elseif ===}y{/if}z']);
+[$code, $out] = $run($d, "$tmp/broken-out");
+$check($code === 1 && str_contains($out, '1 of 1 compile with Twig') && str_contains($out, 'no open {if}'), 'broken templates are reported and still valid Twig', $out . "\n" . file_get_contents("$tmp/broken-out/templates/a.twig"));
+
 // errors
 $check($run("$tmp/nope")[0] === 2 && $run($d, '--foo')[0] === 2 && $run()[0] === 2, 'wrong arguments: exit code 2');
 

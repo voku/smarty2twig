@@ -559,7 +559,7 @@ final class TemplateConverter
                 $this->loops[] = $f;
             }
         } elseif (preg_match('~^(elseif|else\s+if)\b~', $body)) {
-            $this->mark('elseif false');
+            $this->top()->tag === 'if' && $this->mark('elseif false');
         } elseif (preg_match('~^(capture|block|function)\b~', $body, $m)) {
             $f = $this->push($m[1]);
             $f->x = ['names' => ['capture_unknown_' . ++$this->counter], 'append' => null, 'name' => 'unknown_' . $this->counter, 'mode' => '', 'loops' => $this->loops];
