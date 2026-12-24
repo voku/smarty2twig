@@ -86,6 +86,12 @@ $php = "$tmp/notes-out/load.php";
 file_put_contents($php, '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php'; \$s = new Smarty(); \$s->enableSecurity('My_Policy');\nclass My_Policy extends Smarty_Security { public \$php_functions = []; }\nclass R extends Smarty_Resource_Custom { protected function fetch(\$name, &\$source, &\$mtime) {} }\n\$s->registerResource('db', new R()); echo 'loaded';");
 $check(shell_exec('php ' . escapeshellarg($php) . ' 2>&1') === 'loaded', 'classes which extend Smarty_Security & Co. can be loaded', (string)shell_exec('php ' . escapeshellarg($php) . ' 2>&1'));
 
+// the compile directory is created, like Smarty does it: without it there is no cache
+$cache = "$tmp/new/compile";
+file_put_contents($php, '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php'; \$s = new Smarty(); \$s->setTemplateDir(__DIR__ . '/templates'); \$s->setCompileDir(" . var_export($cache, true) . "); \$s->assign('a', 1); echo \$s->fetch('b.twig');");
+$out = (string)shell_exec('php ' . escapeshellarg($php) . ' 2>&1');
+$check($out === 'yes' && is_dir("$cache/twig"), 'the compile directory is created', $out);
+
 // Smarty 5
 $five = ['index.php' => "<?php\nrequire 'vendor/autoload.php';\n\$s = new \\Smarty\\Smarty();\n\$s->escape_html = true;\n\$s->addPluginsDir(__DIR__ . '/plugins');\n\$s->assign('a', '<a>');\n\$s->assign('t', \"Delete '%s'?\");\n\$s->display('a.tpl');\n",
     'plugins/modifiercompiler.shout.php' => "<?php\nfunction smarty_modifiercompiler_shout(\$params, \\Smarty\\Compiler\\Template \$compiler) { \$compiler->setRawOutput(true); return 'strtoupper(' . \$params[0] . ')'; }\n",

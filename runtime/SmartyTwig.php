@@ -542,6 +542,7 @@ class SmartyTwig
         $autoescape = $this->escape_html === null ? self::$defaultAutoescape : ($this->escape_html ? 'html' : false);
         $key = json_encode([$this->template_dir, $this->compile_dir, $autoescape]); // legacy code changes the public properties at any time
         if ($this->twig === null || $key !== $this->twigKey) {
+            is_string($this->compile_dir) && !is_dir($this->compile_dir) && @mkdir($this->compile_dir, 0777, true); // like Smarty
             $cache = is_string($this->compile_dir) && is_dir($this->compile_dir) && is_writable($this->compile_dir) ? rtrim($this->compile_dir, '/') . '/twig' : false;
             $this->twig = new Environment(new SmartyTwigLoader((array)$this->template_dir), [
                 'cache' => $cache, 'auto_reload' => true, 'autoescape' => $autoescape, 'strict_variables' => false,
