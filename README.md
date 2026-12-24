@@ -1,5 +1,7 @@
 # smarty2twig 🔥
 
+[![CI](https://github.com/voku/smarty2twig/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/voku/smarty2twig/actions/workflows/ci.yml)
+
 Converts a whole PHP project from Smarty to Twig: the templates **and** the PHP side.
 One-shot tool: run it, read the report, click through the app, throw the tool away.
 
