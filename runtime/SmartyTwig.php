@@ -385,7 +385,7 @@ class SmartyTwig
 
     public function configLoad($file, $section = null)
     {
-        $this->smarty->configVars = array_replace($this->smarty->configVars, self::parseConfig($this->findConfig($file), $section));
+        SmartyTwigExtension::addConfig(self::parseConfig($this->findConfig($file), $section), $this->smarty, $this !== $this->smarty);
 
         return $this;
     }
@@ -896,12 +896,15 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     public static function configLoad($file, $section = null, bool $isLocal = false): void
     {
         $smarty = SmartyTwig::last();
-        $smarty->configLoad($file, $section);
-        if (!$isLocal && self::$savedConfigs !== null && count(self::$savedConfigs) > 0) {
-            $loaded = SmartyTwig::parseConfig($smarty->findConfig($file), $section);
-            foreach (self::$savedConfigs as $saved => $_) {
-                $saved->exchangeArray($loaded + $saved->getArrayCopy());
-            }
+        self::addConfig(SmartyTwig::parseConfig($smarty->findConfig($file), $section), $smarty->smarty, $isLocal);
+    }
+
+    /** @internal {config_load}, and plugins: $smarty->configLoad() is global, $template->configLoad() is local */
+    public static function addConfig(array $vars, SmartyTwig $smarty, bool $isLocal): void
+    {
+        $smarty->configVars = array_replace($smarty->configVars, $vars);
+        foreach ($isLocal ? [] : self::$savedConfigs ?? [] as $saved => $_) {
+            $saved->exchangeArray($vars + $saved->getArrayCopy());
         }
     }
 

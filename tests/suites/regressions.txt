@@ -238,3 +238,23 @@ x = outer
 x = base
 >>> outer.conf
 x = outer
+---
+{$i=5}{sprintf("%s,%s", $i, ($i++)|noprint)}|{$i}|{sprintf("%s,%s,%s", $i, ($i++)|noprint, $i++)}|{$i}
+---
+{config_load "base.conf"}{include "child.tpl"}|{#x#}{#y#}{#z#}|{include "local.tpl"}|{#x#}{#y#}{#z#}
+>>> child.tpl
+{extends "layout.tpl"}{config_load "outer.conf"}{block a}{apiload on=smarty file="y.conf"}{apiload on=template file="z.conf"}{#x#}{#y#}{#z#}{/block}
+>>> local.tpl
+{config_load "outer.conf"}{apiload on=smarty file="y2.conf"}{apiload on=template file="z.conf"}{#x#}{#y#}{#z#}
+>>> layout.tpl
+<{block a}{/block}>
+>>> base.conf
+x = base
+>>> outer.conf
+x = outer
+>>> y.conf
+y = y
+>>> y2.conf
+y = y2
+>>> z.conf
+z = z

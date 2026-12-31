@@ -343,7 +343,9 @@ final class SmartyExpr
         $s = $this->rest();
         $sum = 0;
         for ($p = 0, $n = str_contains($s, '++') || str_contains($s, '--') ? strlen($s) : 0; $p < $n && $s[$p] !== ';';) { // {for $i=0; $i<9; $i++}
-            if ($s[$p] === '"') {
+            if (preg_match('~\G(\((?:[^()]++|(?1))*+\))\s*\|\s*@?noprint\b~', $s, $m, 0, $p)) { // ($i++)|noprint is never evaluated
+                $p += strlen($m[0]);
+            } elseif ($s[$p] === '"') {
                 $p = $this->scan->stringEnd($s, $p + 1) ?? $n;
             } elseif ($this->scan->isTagStart($s, $p)) {
                 $p = $this->scan->tagEnd($s, $p + strlen($this->scan->l)) ?? $n;
