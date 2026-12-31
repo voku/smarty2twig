@@ -625,7 +625,7 @@ final class TemplateConverter
 
             return;
         }
-        if (!preg_match('~^([A-Za-z_]\w*)(.*)$~s', $body, $m)) {
+        if (!preg_match('~^(?!(?:true|false|null)\s*(?:$|[|&?!=<>+*/-]))([A-Za-z_]\w*)(.*)$~is', $body, $m)) {
             $this->expressionTag($body);
 
             return;
@@ -2705,7 +2705,7 @@ final class TemplateConverter
             case 'cat':
                 return [implode(' ~ ', array_map(fn ($x) => $this->p($x, self::PRIMARY), array_merge([$base], $args))), self::CONCAT];
             case 'count': case 'sizeof': case 'strlen':
-                return $args && !in_array($this->literal($args[0]), ['0', 'false'], true) ? $this->func('count', [$base, ...$args]) : $this->filter($base, 'length');
+                return $args && $name !== 'strlen' && !in_array($this->literal($args[0]), ['0', 'false'], true) ? $this->func('count', [$base, ...$args]) : $this->filter($base, 'length');
             case 'capitalize':
                 return $this->filter($base, 'smarty_capitalize', $args);
             case 'date_format':

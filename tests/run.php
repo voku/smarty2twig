@@ -186,7 +186,7 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
         }
         $s->setAutoLiteral($settings['auto_literal'] ?? true);
         $setup($s);
-        $expected = $s->fetch('case.tpl');
+        $expected = $settings['smarty5'] ?? $s->fetch('case.tpl'); // only Smarty 5 knows this syntax, that's its output
     } catch (Throwable $e) {
         $expected = 'SMARTY: ' . $e->getMessage();
     }

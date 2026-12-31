@@ -1,0 +1,1696 @@
+# Adapted from the tests of a converter and of a parser, both MIT licensed, see README.md:
+# https://github.com/Osso/smartytotwig and https://github.com/3n9/smartyast
+>>> data.json
+{"foo": {"a": {"b": {"c": "abc"}, "x": {"c": "axc"}, "7": {"c": "a7c"}, "xc": "axc2"}, "bar": {"baz": ["b0", "b1", "b2", "b3", {"baz": "b4baz"}], "1": "bar1", "hello": "fbh"}, "hello": "fh", "x": {"baz": "fxbaz"}, "1": "one", "4": {"baz": "f4baz", "x": "f4x"}, "5": "five", "6": "six", "0": "zero"}, "b": "x", "c": "baz", "x": 2, "y": 3, "n3": 3, "key": "bar", "hello": "hello", "str": "some <i>string</i> & \"more\"", "items": {"k1": "v1", "k2": "v2", "k3": "v3"}, "list": ["a", "b", "c"], "rows": {"cols": ["c1", "c2"]}, "empty": [], "t": true, "f": false, "nul": null, "zero": 0, "foo_bar": "FOOBAR", "foo_x_buh_y": "DYN", "foo_5": "dyn5", "foo_2": "dyn2", "p": "x", "q": "y", "needle": "SOME", "replacement": "any", "person": {"name": "Ann", "age": 36, "tags": ["t1", "t2"]}}
+---
+{$hello}
+---
+{$foo.bar.hello}
+---
+{$foo.hello}
+---
+{$foo[4].baz}
+---
+{$foo[4].x}
+---
+{$foo.a.b.c}
+---
+{$foo.a.$b.c}
+---
+{$foo.a.{$b}.c}
+---
+{$foo.a.{$x+5}.c}
+---
+{$foo.a.{$b|cat:"c"}}
+---
+{$foo.$key.hello}
+---
+{$foo.$key.$hello}
+---
+{$foo.$key.$c.1}
+---
+{$foo.$x}
+---
+{$foo[$x-1]}
+---
+{$foo[$x+3]}
+---
+{$foo[$x+$n3]}
+---
+{$foo['bar'][1]}
+---
+{$foo['bar']['baz'][2]}
+---
+{$foo["bar"]["baz"][$x]}
+---
+{$foo.bar.baz[4].baz}
+---
+{$foo.bar.baz[$x]}
+---
+{$foo[$rows.none|default:1]}
+---
+{$list[$foo.none|default:0]}
+---
+{$list[$x]}
+---
+{$foo_bar}
+---
+{$foo_{$p}_buh_{$q}}
+---
+{$foo_{$x+$y}}
+---
+{$foo_{$x}}
+---
+{$foo_{"bar"}}
+---
+{$person.name}
+---
+{$person.tags.1}
+---
+{$person.tags[0]}
+---
+{$x+$y}
+---
+{$x + $y * 2}
+---
+{($x+$y)*2}
+---
+{$x-$y}
+---
+{$x - $y}
+---
+{$x-1}
+---
+{$x -1}
+---
+{$x/2}
+---
+{$x%2}
+---
+{$x*$y-1}
+---
+{-$x}
+---
+{-$x+5}
+---
+{2+3*4}
+---
+{(2+3)*4}
+---
+{10/4}
+---
+{7%4}
+---
+{1.5+1}
+---
+{"a"|cat:"b"}
+---
+{strlen($hello)}
+---
+{strlen("a$hello")}
+---
+{substr($hello,1,2)}
+---
+{max($x,$y)}
+---
+{count($list)}
+---
+{count([1,2,3])}
+---
+{implode(",",$list)}
+---
+{str_replace("l","L",$hello)}
+---
+{trim(" a ")}
+---
+{strtoupper(substr($hello,0,1))}
+---
+{$list|@count}
+---
+{$list|count}
+---
+{$items|@json_encode|escape:"html"}
+>>> settings.json
+{"modes": ["off", "raw"]}
+---
+{$list|@implode:"-"}
+---
+{$hello|upper|truncate:3:"!"|escape}
+---
+{"abc"|replace:"a":"b"|upper|truncate:2:"!"|escape}
+---
+{$str|replace:($needle|lower):$replacement|upper}
+---
+{$str|truncate:-1|escape}
+---
+{$str|truncate:10}
+---
+{$hello|replace:"h":"$x"}
+---
+{$hello|replace:"h":$foo.hello}
+---
+{$hello|cat:$foo.bar.hello|cat:$list[1]}
+---
+{$hello|default:"a b"}
+---
+{$nothing|default:"a"|upper}
+---
+{$nothing.b.c|default:$hello}
+---
+{$nothing->b|default:"x"}
+---
+{$str|strip_tags|escape|upper}
+---
+{$str|escape:"url"}
+---
+{$hello|substr:1:3}
+---
+{$x|string_format:"%05.2f"}
+---
+{($x+$y)|string_format:"%03d"}
+---
+{$x+$y|string_format:"%03d"}
+---
+{$myVar ?: "empty"}
+>>> settings.json
+{"smarty5": "empty", "modes": ["off", "raw"]}
+---
+{$hello ?: "empty"}
+>>> settings.json
+{"smarty5": "hello", "modes": ["off", "raw"]}
+---
+{$myVar ?? "empty"}
+>>> settings.json
+{"smarty5": "empty", "modes": ["off", "raw"]}
+---
+{$hello ?? "empty"}
+>>> settings.json
+{"smarty5": "hello", "modes": ["off", "raw"]}
+---
+{$t ? "OK" : "FAIL"}
+>>> settings.json
+{"smarty5": "OK", "modes": ["off", "raw"]}
+---
+{$f ? "OK" : "FAIL"}
+>>> settings.json
+{"smarty5": "FAIL", "modes": ["off", "raw"]}
+---
+{$x > 1 ? "OK" : "FAIL"}
+>>> settings.json
+{"smarty5": "OK", "modes": ["off", "raw"]}
+---
+{$x > 1 && $f ? "OK" : "FAIL"}
+>>> settings.json
+{"smarty5": "FAIL", "modes": ["off", "raw"]}
+---
+{isset($hello) ? "OK" : "FAIL"}
+>>> settings.json
+{"smarty5": "OK", "modes": ["off", "raw"]}
+---
+{($x > 1) ? $hello : $c}
+---
+{($x > 1) ? ($f ? 1 : 2) : 3}
+>>> settings.json
+{"smarty5": "2", "modes": ["off", "raw"]}
+---
+{!$f ? "a" : "b"}
+>>> settings.json
+{"smarty5": "a", "modes": ["off", "raw"]}
+---
+{$t}
+---
+{$f}
+---
+{$nul}
+---
+{$zero}
+---
+{true}
+---
+{null}
+---
+{"$hello"}
+---
+{"a$hello b"}
+---
+{"$foo.hello"}
+---
+{"`$foo.hello`"}
+---
+{"$hello.x"}
+---
+{"{$foo.hello}x"}
+---
+{"$list[1]"}
+---
+{"`$list[1]`"}
+---
+{'$hello'}
+---
+{'a\'b'}
+---
+{"a\"b"}
+---
+{"\$hello"}
+---
+{"a {$hello|upper} b"}
+---
+{"a {if $t}yes{/if} b"}
+---
+{"{$x+1}"}
+---
+{"$hello$x"}
+---
+{"$hello-$x"}
+---
+{"$hello[x"}
+---
+{"cost: $5"}
+---
+{"100%"}
+---
+{$object->hello}
+---
+{$object->myhello()}
+---
+{$object->myhello($hello,2,$x)}
+---
+{$object->me()->myhello($x)}
+---
+{$object->me()->me()->child->hello}
+---
+{$object->arr.isSet}
+---
+{$object->list[1]}
+---
+{$object->arr['isSet']}
+---
+{$object->$hello}
+---
+{$object->pass($x+1)}
+---
+{$object->pass([1,2])|@count}
+---
+{$object->pass("a,b")|upper}
+---
+{$object->obData.ob2.value}
+---
+{SuiteClass::CONSTVAL}
+---
+{SuiteClass::$static_var}
+---
+{SuiteClass::square($x)}
+---
+{SuiteClass::square(5)|cat:"x"}
+---
+{$smarty.const.MY_SUITE_CONST}
+---
+{$smarty.get.foo}
+---
+{$smarty.cookies.foo}
+---
+{$smarty.server.NOTHING}
+---
+{$smarty.request.nothing}
+---
+{$smarty.ldelim}
+---
+{$smarty.rdelim}
+---
+{$smarty.version|strlen > 0}
+---
+{time() > 5}
+---
+{[1,2,3]|@count}
+---
+{["y"=>"yellow","b"=>"blue"]|@implode:","}
+---
+{[1,[9,8],3]|@json_encode}
+---
+{["a"=>["b"=>$x]]|@json_encode}
+---
+{$x == 2}
+---
+{$x != 2}
+---
+{$x === 2}
+---
+{$x === "2"}
+---
+{$x <= 2 && $y >= 3}
+---
+{$x lt 3 and $y gt 2}
+---
+{!$x}
+---
+{not $x}
+---
+{$x is even}
+---
+{$y is odd}
+---
+{$y is not odd}
+---
+{$y is div by 3}
+---
+{$y is not div by 2}
+---
+{$x is even by $y}
+---
+{$x is odd by 2}
+---
+{$x is in $list}
+---
+{"b" is in $list}
+---
+{"b" is not in $list}
+>>> settings.json
+{"smarty5": "", "modes": ["off", "raw"]}
+---
+{$x matches "/2/"}
+>>> settings.json
+{"smarty5": "1", "modes": ["off", "raw"]}
+---
+{"a" matches "/b/"}
+>>> settings.json
+{"smarty5": "0", "modes": ["off", "raw"]}
+---
+{$x mod 2}
+---
+{$x|cat:$y == "23"}
+---
+{$x xor $y}
+---
+{$x++}
+---
+{$x--}
+---
+{++$x}
+>>> settings.json
+{"smarty5": "3", "modes": ["off", "raw"]}
+---
+{--$x}
+>>> settings.json
+{"smarty5": "1", "modes": ["off", "raw"]}
+---
+{#nothing#}
+---
+{$smarty.config.nothing}
+---
+{$x<$y}
+---
+{$x>$y}
+---
+{$x<>$y}
+---
+{1<2}
+---
+{"1"==1}
+---
+{"a"=="A"}
+---
+{$hello=="hello"}
+---
+{("a")}
+---
+{(1)}
+---
+{$x ** 2}
+---
+{2|pow:3}
+---
+{$x & 1}
+---
+{$x|abs}
+---
+{(-5)|abs}
+---
+{.5}
+---
+{05}
+---
+{   $hello}
+>>> settings.json
+{"auto_literal": false}
+---
+{$hello   }
+---
+a {$hello} b
+---
+a
+{$hello}
+b
+---
+a
+
+{$hello}
+
+b
+---
+{$hello nofilter}
+---
+{   $foo.hello}
+>>> settings.json
+{"auto_literal": false}
+---
+{$foo.hello   }
+---
+{
+$foo.hello
+}
+>>> settings.json
+{"auto_literal": false}
+---
+a {$foo.hello} b
+---
+a
+{$foo.hello}
+b
+---
+a
+
+{$foo.hello}
+
+b
+---
+{$foo.hello nofilter}
+---
+{   $x+$y}
+>>> settings.json
+{"auto_literal": false}
+---
+{$x+$y   }
+---
+{
+$x+$y
+}
+>>> settings.json
+{"auto_literal": false}
+---
+a {$x+$y} b
+---
+a
+{$x+$y}
+b
+---
+a
+
+{$x+$y}
+
+b
+---
+{$x+$y nofilter}
+---
+{   $hello|upper}
+>>> settings.json
+{"auto_literal": false}
+---
+{$hello|upper   }
+---
+{
+$hello|upper
+}
+>>> settings.json
+{"auto_literal": false}
+---
+a {$hello|upper} b
+---
+a
+{$hello|upper}
+b
+---
+a
+
+{$hello|upper}
+
+b
+---
+{$hello|upper nofilter}
+---
+{   "a $hello"}
+>>> settings.json
+{"auto_literal": false}
+---
+{"a $hello"   }
+---
+{
+"a $hello"
+}
+>>> settings.json
+{"auto_literal": false}
+---
+a {"a $hello"} b
+---
+a
+{"a $hello"}
+b
+---
+a
+
+{"a $hello"}
+
+b
+---
+{"a $hello" nofilter}
+---
+{ $hello }
+---
+{ dateFormat: 'yy-mm-dd' }
+---
+{"$str" nofilter}
+---
+{"foo" nofilter}
+---
+{$str}
+---
+{$str nofilter}
+---
+{$str|escape nofilter}
+---
+{* hello *}
+---
+{* hello
+world *}
+---
+{* a *}
+{* b *}
+c
+---
+a {* {$x} *} b
+---
+{if $foo}
+yes
+{else}
+no
+{/if}
+---
+{if !$foo}
+yes
+{else}
+no
+{/if}
+---
+{if $foo.bar}
+yes
+{else}
+no
+{/if}
+---
+{if $foo["bar"]}
+yes
+{else}
+no
+{/if}
+---
+{if $object->hello}
+yes
+{else}
+no
+{/if}
+---
+{if !$list[3]}
+yes
+{else}
+no
+{/if}
+---
+{if !$list[1]}
+yes
+{else}
+no
+{/if}
+---
+{if $object->pass($x)}
+yes
+{else}
+no
+{/if}
+---
+{if strayReturnTrue()}
+yes
+{else}
+no
+{/if}
+---
+{if strayReturnFalse()}
+yes
+{else}
+no
+{/if}
+---
+{if !strayReturnFalse()}
+yes
+{else}
+no
+{/if}
+---
+{if strayFunc($x,$y)}
+yes
+{else}
+no
+{/if}
+---
+{if "hello"}
+yes
+{else}
+no
+{/if}
+---
+{if ''}
+yes
+{else}
+no
+{/if}
+---
+{if $x == $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x eq $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x ne $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x neq $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x gt $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x lt $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x < $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x <= $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x >= $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x && $f}
+yes
+{else}
+no
+{/if}
+---
+{if $x || $f}
+yes
+{else}
+no
+{/if}
+---
+{if $x and $y}
+yes
+{else}
+no
+{/if}
+---
+{if $f or $nul}
+yes
+{else}
+no
+{/if}
+---
+{if $f || $nul}
+yes
+{else}
+no
+{/if}
+---
+{if $object instanceof SuiteClass}
+yes
+{else}
+no
+{/if}
+---
+{if $object instanceof SuiteNoString}
+yes
+{else}
+no
+{/if}
+---
+{if ($x and $f) or $x and ($nul or ($x and $y))}
+yes
+{else}
+no
+{/if}
+---
+{if $rows.cols[1] and $hello and "hello"}
+yes
+{else}
+no
+{/if}
+---
+{if $hello|upper == "HELLO"}
+yes
+{else}
+no
+{/if}
+---
+{if !$x or $foo.bar or $hello|replace:"h":$foo["hello"]}
+yes
+{else}
+no
+{/if}
+---
+{if $x and $hello|cat:"foo\" $x"}
+yes
+{else}
+no
+{/if}
+---
+{if $hello|cat:"foo\" $x" == "hellofoo\" 2"}
+yes
+{else}
+no
+{/if}
+---
+{if ($x < 1) or ($y && ($hello is not in $list))}
+yes
+{else}
+no
+{/if}
+>>> settings.json
+{"smarty5": "yes\n", "modes": ["off", "raw"]}
+---
+{if $x is even and $y is odd}
+yes
+{else}
+no
+{/if}
+---
+{if $x is even or $y is even}
+yes
+{else}
+no
+{/if}
+---
+{if $x is not even}
+yes
+{else}
+no
+{/if}
+---
+{if $x is div by 2}
+yes
+{else}
+no
+{/if}
+---
+{if $x is even by 2}
+yes
+{else}
+no
+{/if}
+---
+{if $x == 2 && ($y == 3 || $y == 4) && !$f}
+yes
+{else}
+no
+{/if}
+---
+{if $items.k1 == "v1" and $items.k4 == ""}
+yes
+{else}
+no
+{/if}
+---
+{if isset($foo.bar)}
+yes
+{else}
+no
+{/if}
+---
+{if isset($foo.bar.nothing)}
+yes
+{else}
+no
+{/if}
+---
+{if isset($foo.nothing.nothing)}
+yes
+{else}
+no
+{/if}
+---
+{if isset($foo["a"]["b"])}
+yes
+{else}
+no
+{/if}
+---
+{if isset($x,$y)}
+yes
+{else}
+no
+{/if}
+---
+{if isset($x,$nothing)}
+yes
+{else}
+no
+{/if}
+---
+{if empty($foo.nothing)}
+yes
+{else}
+no
+{/if}
+---
+{if empty($zero)}
+yes
+{else}
+no
+{/if}
+---
+{if empty($empty)}
+yes
+{else}
+no
+{/if}
+---
+{if !empty($list)}
+yes
+{else}
+no
+{/if}
+---
+{if $x > 1 ? 1 : 0}
+yes
+{else}
+no
+{/if}
+>>> settings.json
+{"smarty5": "yes\n", "modes": ["off", "raw"]}
+---
+{if $foo.a.$b.c == "axc"}
+yes
+{else}
+no
+{/if}
+---
+{if $x+1 == $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x*2 > $y}
+yes
+{else}
+no
+{/if}
+---
+{if $x%2}
+yes
+{else}
+no
+{/if}
+---
+{if $x%2==0}
+yes
+{else}
+no
+{/if}
+---
+{if is_null($nul)}
+yes
+{else}
+no
+{/if}
+---
+{if $nul === null}
+yes
+{else}
+no
+{/if}
+---
+{if $nul == ""}
+yes
+{else}
+no
+{/if}
+---
+{if $zero == ""}
+yes
+{else}
+no
+{/if}
+---
+{if $zero == false}
+yes
+{else}
+no
+{/if}
+---
+{if $zero === false}
+yes
+{else}
+no
+{/if}
+---
+{if "0"}
+yes
+{else}
+no
+{/if}
+---
+{if "0.0"}
+yes
+{else}
+no
+{/if}
+---
+{if 0}
+yes
+{else}
+no
+{/if}
+---
+{if 0.0}
+yes
+{else}
+no
+{/if}
+---
+{if "a" == 0}
+yes
+{else}
+no
+{/if}
+---
+{if $empty}
+yes
+{else}
+no
+{/if}
+---
+{if $list}
+yes
+{else}
+no
+{/if}
+---
+{if $object}
+yes
+{else}
+no
+{/if}
+---
+{if $object->isNull}
+yes
+{else}
+no
+{/if}
+---
+{if $nothing}
+yes
+{else}
+no
+{/if}
+---
+{if !$nothing}
+yes
+{else}
+no
+{/if}
+---
+{if $list == ["a","b","c"]}
+yes
+{else}
+no
+{/if}
+---
+{if $x and
+$y}
+yes
+{else}
+no
+{/if}
+---
+{if 
+$x}
+yes
+{else}
+no
+{/if}
+---
+{if $x
+}
+yes
+{else}
+no
+{/if}
+---
+{if {$x}}
+yes
+{else}
+no
+{/if}
+---
+{if {counter} == 1}
+yes
+{else}
+no
+{/if}
+---
+{if {counter start=5} == 5 && {counter} == 6}
+yes
+{else}
+no
+{/if}
+---
+{if $x=5}
+yes
+{else}
+no
+{/if}
+---
+{if ($x=0)}
+yes
+{else}
+no
+{/if}
+---
+{if count($list)>2}
+yes
+{else}
+no
+{/if}
+---
+{if $list|@count>2}
+yes
+{else}
+no
+{/if}
+---
+{if $list|@count > 2 && $list[0]=="a"}
+yes
+{else}
+no
+{/if}
+---
+{if $x > -1}
+yes
+{else}
+no
+{/if}
+---
+{if $x>-1}
+yes
+{else}
+no
+{/if}
+---
+{if -$x < 0}
+yes
+{else}
+no
+{/if}
+---
+{if !isset($x) || $y}
+yes
+{else}
+no
+{/if}
+---
+{if not isset($x)}
+yes
+{else}
+no
+{/if}
+---
+{if $x == 2 xor $y == 3}
+yes
+{else}
+no
+{/if}
+---
+{if $f}
+bar
+{elseif $rows.cols[1] and $nul and 'hello'}
+foo{/if}
+---
+{if $f}
+bar
+{elseif $hello}
+foo
+{else}bar{/if}
+---
+{if $f}a{else if $x}b{/if}
+---
+{if $f}a{elseif $nul}b{elseif $x}c{else}d{/if}
+---
+{if
+  $f}yes{elseif
+ $x}no{/if}
+---
+{if $x}{if $f}a{elseif $x}b{/if}{else}c{/if}
+---
+{if $x}{/if}x
+---
+{if $f}x{/if}
+{if $x}y{/if}
+z
+---
+{foreach $list as $row}{$row}{/foreach}
+---
+{foreach $items as $k => $v}{$k}={$v};{/foreach}
+---
+{foreach $items as $k=>$v}{$k}={$v};{/foreach}
+---
+{foreach $rows['cols'] as $col}{$col}{/foreach}
+---
+{foreach $rows.cols as $col}{$col}{/foreach}
+---
+{foreach $object->list as $row}{$row}{/foreach}
+---
+{foreach $object->pass($list) as $row}{$row}{/foreach}
+---
+{foreach [1,2,3] as $row}{$row}{/foreach}
+---
+{foreach ['a'=>1,'b'=>$x] as $k=>$row}{$k}{$row}{/foreach}
+---
+{foreach from=$list item='row'}{if $row@last}last{/if}{/foreach}
+---
+{foreach from=$items item='row' key='idx'}{$idx}{$row}{/foreach}
+---
+{foreach item=bar from=$list }content{/foreach}
+---
+{foreach item='bar'    name=snuh key="foobar" from=$foo['bar'].baz|array_slice:1:2}{$foobar}{$bar}{$smarty.foreach.snuh.index}{/foreach}
+---
+{foreach item='bar' name=snuh key="foobar" from=$empty}bar{foreachelse}{if !$f}bar{/if}hello{/foreach}
+---
+{foreach $list as $bar}
+hello
+{$bar@iteration}
+{/foreach}
+---
+{foreach $list as $bar}{$bar@iteration+1}{/foreach}
+---
+{foreach $list as $x}{$x}{/foreach}{$x}
+---
+{foreach $empty as $x}{$x}{foreachelse}none{/foreach}{$x}
+---
+{foreach $list as $i}{foreach $items as $j}{$i@index}{$j@index}{if $j@last} {/if}{/foreach}{/foreach}
+---
+{foreach $list as $row}{if $row == "b"}{break}{/if}{$row}{/foreach}
+---
+{foreach $list as $row}{if $row == "b"}{continue}{/if}{$row}{/foreach}
+---
+{foreach $items as $item}{$item@key},{/foreach}
+---
+{foreach $items as $item}{if $item@key}{$item}{/if}{/foreach}
+---
+{foreach from=$items item=item name=l}{$item}{/foreach}{$smarty.foreach.l.total}
+---
+{foreach $items as $item}{$item@index},{/foreach}
+---
+{foreach $items as $item}{if $item@index}{$item}{/if}{/foreach}
+---
+{foreach from=$items item=item name=l}{$item}{/foreach}{$smarty.foreach.l.index}
+---
+{foreach $items as $item}{$item@iteration},{/foreach}
+---
+{foreach $items as $item}{if $item@iteration}{$item}{/if}{/foreach}
+---
+{foreach from=$items item=item name=l}{$item}{/foreach}{$smarty.foreach.l.iteration}
+---
+{foreach $items as $item}{$item@first},{/foreach}
+---
+{foreach $items as $item}{if $item@first}{$item}{/if}{/foreach}
+---
+{foreach from=$items item=item name=l}{$item}{/foreach}{$smarty.foreach.l.first}
+---
+{foreach $items as $item}{$item@last},{/foreach}
+---
+{foreach $items as $item}{if $item@last}{$item}{/if}{/foreach}
+---
+{foreach from=$items item=item name=l}{$item}{/foreach}{$smarty.foreach.l.last}
+---
+{foreach $items as $item}{$item@total},{/foreach}
+---
+{foreach $items as $item}{if $item@total}{$item}{/if}{/foreach}
+---
+{foreach $items as $item}{$item@show},{/foreach}
+---
+{foreach $items as $item}{if $item@show}{$item}{/if}{/foreach}
+---
+{foreach from=$items item=item name=l}{$item}{/foreach}{$smarty.foreach.l.show}
+---
+{$z=strlen($hello)}{$z|@json_encode}
+---
+{assign var=z value=strlen($hello)}{$z|@json_encode}
+---
+{$z=$x+$y}{$z|@json_encode}
+---
+{assign var=z value=$x+$y}{$z|@json_encode}
+---
+{$z= $x + $y}{$z|@json_encode}
+---
+{$z=($x+$y)*3}{$z|@json_encode}
+---
+{assign var=z value=($x+$y)*3}{$z|@json_encode}
+---
+{$z=max( ($x+$y)*3 , 1)}{$z|@json_encode}
+---
+{assign var=z value=max( ($x+$y)*3 , 1)}{$z|@json_encode}
+---
+{$z=$x|cat:"a"}{$z|@json_encode}
+---
+{assign var=z value=$x|cat:"a"}{$z|@json_encode}
+---
+{$z=[1,2,3]}{$z|@json_encode}
+---
+{assign var=z value=[1,2,3]}{$z|@json_encode}
+---
+{$z=[1,[9,8],3]}{$z|@json_encode}
+---
+{assign var=z value=[1,[9,8],3]}{$z|@json_encode}
+---
+{$z=['y'=>'yellow','b'=>'blue']}{$z|@json_encode}
+---
+{assign var=z value=['y'=>'yellow','b'=>'blue']}{$z|@json_encode}
+---
+{$z=[
+  'a' => 1,
+  'b' => [1, 2,],
+]}{$z|@json_encode}
+>>> settings.json
+{"smarty5": "{\"a\":1,\"b\":[1,2]}", "modes": ["off", "raw"]}
+---
+{$z="this is message {counter}"}{$z|@json_encode}
+---
+{assign var=z value="this is message {counter}"}{$z|@json_encode}
+---
+{$z={counter}+3}{$z|@json_encode}
+---
+{assign var=z value={counter}+3}{$z|@json_encode}
+---
+{$z="a{$x}b"}{$z|@json_encode}
+---
+{assign var=z value="a{$x}b"}{$z|@json_encode}
+---
+{$z="{if $x}a{else}b{/if}"}{$z|@json_encode}
+---
+{assign var=z value="{if $x}a{else}b{/if}"}{$z|@json_encode}
+---
+{$z=$x == 2}{$z|@json_encode}
+---
+{assign var=z value=$x == 2}{$z|@json_encode}
+---
+{$z=!$x}{$z|@json_encode}
+---
+{assign var=z value=!$x}{$z|@json_encode}
+---
+{$z=$x > 1 ? "a" : "b"}{$z|@json_encode}
+>>> settings.json
+{"smarty5": "\"a\"", "modes": ["off", "raw"]}
+---
+{$z=null}{$z|@json_encode}
+---
+{assign var=z value=null}{$z|@json_encode}
+---
+{$z=true}{$z|@json_encode}
+---
+{assign var=z value=true}{$z|@json_encode}
+---
+{$z="a"|upper}{$z|@json_encode}
+---
+{assign var=z value="a"|upper}{$z|@json_encode}
+---
+{$z=-1}{$z|@json_encode}
+---
+{assign var=z value=-1}{$z|@json_encode}
+---
+{$z=1.50}{$z|@json_encode}
+---
+{assign var=z value=1.50}{$z|@json_encode}
+---
+{$z="1"}{$z|@json_encode}
+---
+{assign var=z value="1"}{$z|@json_encode}
+---
+{$z='$x'}{$z|@json_encode}
+---
+{assign var=z value='$x'}{$z|@json_encode}
+---
+{$z=$object->hello}{$z|@json_encode}
+---
+{assign var=z value=$object->hello}{$z|@json_encode}
+---
+{$foo.bar=1}{$foo.bar}{$foo.hello}
+---
+{$foo.bar.baz=1}{$foo.bar.baz}{$foo.bar.hello}
+---
+{$n.a.b=1}{$n.a.b}
+---
+{$list[]='d'}{$list|@implode:','}
+---
+{$list[1]='X'}{$list|@implode:','}
+---
+{$items.k2='X'}{$items|@implode:','}
+---
+{$items[$hello]='X'}{$items|@implode:','}
+---
+{$new[]=1}{$new[]=2}{$new|@implode:','}
+---
+{$new.$hello.$c=1}{$new|@json_encode}
+---
+{append var='names' value='John'}{append 'names' 'Jack'}{$names|@implode:','}
+---
+{append var='names' value='John' index='first'}{$names.first}
+---
+{assign 'title' 'Hello'}{$title}
+---
+{assign var='title' value='Hello'}{$title}
+---
+{assign var=foo value='baa'}{$foo}
+---
+{assign var=foo value=$x scope='local'}{$foo}
+---
+{capture name='cap'}ok{/capture}{$smarty.capture.cap}
+---
+{capture name=output}{$hello}{/capture}{$smarty.capture.output|upper}
+---
+{capture assign="bar"}content{/capture}{$bar}
+---
+{capture "c"}a{/capture}{$smarty.capture.c}
+---
+{capture append=arr}a{/capture}{capture append=arr}b{/capture}{$arr|@implode:','}
+---
+{capture}x{/capture}{$smarty.capture.default}
+---
+{getparams value="test $hello test"}
+---
+{getparams a=1 value="test $hello test" b=$x}
+---
+{getparams value="test $foo_bar test"}
+---
+{getparams a=1 value="test $foo_bar test" b=$x}
+---
+{getparams value="test $list[0] test"}
+---
+{getparams a=1 value="test $list[0] test" b=$x}
+---
+{getparams value="test `$foo[4].x` test"}
+---
+{getparams a=1 value="test `$foo[4].x` test" b=$x}
+---
+{getparams value="test $hello.bar test"}
+---
+{getparams a=1 value="test $hello.bar test" b=$x}
+---
+{getparams value="test `$foo.hello` test"}
+---
+{getparams a=1 value="test `$foo.hello` test" b=$x}
+---
+{getparams value="test `$foo.bar.baz[1]` test"}
+---
+{getparams a=1 value="test `$foo.bar.baz[1]` test" b=$x}
+---
+{getparams value="test `$str` test"|escape}
+---
+{getparams a=1 value="test `$str` test"|escape b=$x}
+---
+{getparams value="test {$hello|escape} test"}
+---
+{getparams a=1 value="test {$hello|escape} test" b=$x}
+---
+{getparams value="test {counter} test"}
+---
+{getparams a=1 value="test {counter} test" b=$x}
+---
+{getparams value="variable foo is {if !$foo}not {/if} defined"}
+---
+{getparams a=1 value="variable foo is {if !$foo}not {/if} defined" b=$x}
+---
+{getparams value='subdir/$tpl_name.tpl'}
+---
+{getparams a=1 value='subdir/$tpl_name.tpl' b=$x}
+---
+{getparams value="hello
+$hello and `$foo.hello` {if $t}yes{/if}"}
+---
+{getparams a=1 value="hello
+$hello and `$foo.hello` {if $t}yes{/if}" b=$x}
+---
+{getparams value=$foo.bar.baz[3]|cat:$list[0]:"hello $x "}
+---
+{getparams a=1 value=$foo.bar.baz[3]|cat:$list[0]:"hello $x " b=$x}
+---
+{getparams value=bare}
+---
+{getparams a=1 value=bare b=$x}
+---
+{getparams value=$x+1}
+---
+{getparams a=1 value=$x+1 b=$x}
+---
+{getparams value=[1,$x]}
+---
+{getparams a=1 value=[1,$x] b=$x}
+---
+{getparams value=["a"=>$x]}
+---
+{getparams a=1 value=["a"=>$x] b=$x}
+---
+{getparams value=true}
+---
+{getparams a=1 value=true b=$x}
+---
+{getparams value=$x == 2}
+---
+{getparams a=1 value=$x == 2 b=$x}
+---
+{getparams value="a"|upper|cat:"$x"}
+---
+{getparams a=1 value="a"|upper|cat:"$x" b=$x}
+---
+{getparams value=strlen($hello)}
+---
+{getparams a=1 value=strlen($hello) b=$x}
+---
+{getparams value=$object->myhello($x)}
+---
+{getparams a=1 value=$object->myhello($x) b=$x}
+---
+{getparams value=-1}
+---
+{getparams a=1 value=-1 b=$x}
+---
+{getparams value="$hello"}
+---
+{getparams a=1 value="$hello" b=$x}
+---
+{getparams value=''}
+---
+{getparams a=1 value='' b=$x}
+---
+{getparams value=$undefined}
+---
+{getparams a=1 value=$undefined b=$x}
+---
+{getparams value=#nothing#}
+---
+{getparams a=1 value=#nothing# b=$x}
+---
+{getparams a=foo b=3}
+---
+{getparams a = $x b = "c"}
+---
+{getparams
+  a=$x
+  b=$y
+}
+---
+{getparams a=$list[1] b=$foo.bar.hello c=$foo.bar.baz[3] d=$list[2]|upper|replace:"C":"hello $x"|cat:"`$foo.hello`" }
+---
+{getparams data-id=1 b=2}
+---
+{getparams}{sayHello}{sayHello to="x"}
+---
+{sayHello to="x"|upper}
+---
+{sayHello to=$hello}|upper
+---
+{testparameter}{/testparameter}
+---
+{for $i=0 to 3}{$i}{/for}
+---
+{for $i=0 to 3 step 2}{$i}{/for}
+---
+{for $i=3 to 0 step -1}{$i}{/for}
+---
+{for $i=0 to 9 max=3}{$i}{/for}
+---
+{for $i=5 to 1}yes{forelse}no{/for}
+---
+{for $i=$x to $y}{$i}{/for}{$i}
+---
+{for $i=0;$i<3;$i++}{$i}{/for}
+---
+{for $i=1 to $list|@count}{$i}{/for}
+---
+{for $i=1 to count($list)}{$i}{$i@last}{/for}
+---
+{while $x > 0}{$x}{$x=$x-1}{/while}
+---
+{while $x-- > 0}{$x}{/while}
+---
+{while $x<5}{$x++}{/while}
+---
+{while true}{$x=$x+1}{if $x>5}{break}{/if}{$x}{/while}
+---
+{section name='idx' loop=$list}{$list[idx]}{sectionelse}no{/section}
+---
+{section name='idx' loop=$empty}yes{sectionelse}no{/section}
+---
+{section name=idx loop=3}{$smarty.section.idx.index}{/section}
+---
+{function name='row'}<{$id}>{/function}{call name='row' id=1}{call row id=2}{row id=$x}
+---
+{function row id=5 cls="$hello"}<{$id}{$cls}>{/function}{row}{row id=1 cls=x}
+---
+{function menu level=0}{foreach $data as $e}{if is_array($e)}[{$e@key}{menu data=$e level=$level+1}]{else}{$level}{$e}{/if}{/foreach}{/function}{menu data=['a','b'=>['c','d'=>['e']]]}
+---
+{literal}{if $x}{/if}{/literal}
+---
+{literal}function() { return 1; }{/literal}
+---
+{literal}{foo}{{ x }}{% y %}{/literal}
+---
+{ldelim}foo: 'bar'{rdelim}
+---
+{ldelim}{ldelim}$x{rdelim}
+---
+{strip}  ok  {/strip}|
+---
+{strip}
+<a>
+  {$x}
+  b
+</a>
+{/strip}
+---
+{nocache}{$x}{/nocache}
+---
+{setfilter escape}{$str}{/setfilter}
+---
+{setfilter upper|escape:'url'}{$str}{/setfilter}
+---
+{eval var='Hello {$x}'}
+---
+{eval 'Hello {$x}'}
+---
+{eval var='Hello' assign=e}{$e}
+---
+<script>function f() {
+ return 1;
+}</script>
+---
+{"abc"|replace:"a":"b"}
+---
+{$foo.hello}{$foo.hello|upper}
+{$x}
+
+>>> data.json
+{"foo": {"a": {"b": {"c": "abc"}, "x": {"c": "axc"}, "7": {"c": "a7c"}, "xc": "axc2"}, "bar": {"baz": ["b0", "b1", "b2", "b3", {"baz": "b4baz"}], "1": "bar1", "hello": "fbh"}, "hello": "fh", "x": {"baz": "fxbaz"}, "1": "one", "4": {"baz": "f4baz", "x": "f4x"}, "5": "five", "6": "six", "0": "zero"}, "b": "x", "c": "baz", "x": 2, "y": 3, "n3": 3, "key": "bar", "hello": "hello", "str": "some <i>string</i> & \"more\"", "items": {"k1": "v1", "k2": "v2", "k3": "v3"}, "list": ["a", "b", "c"], "rows": {"cols": ["c1", "c2"]}, "empty": [], "t": true, "f": false, "nul": null, "zero": 0, "foo_bar": "FOOBAR", "foo_x_buh_y": "DYN", "foo_5": "dyn5", "foo_2": "dyn2", "p": "x", "q": "y", "needle": "SOME", "replacement": "any", "person": {"name": "Ann", "age": 36, "tags": ["t1", "t2"]}}
+---
+a{$x}{$y}b
+---
+{$x},{$y}
+---
+{$x} {$y}
+---
+$x{$x}
+---
+{{$x}}
+---
+{ {$x} }
+---
+{$x}}
+---
+{{ $x }}
+---
+'{$x}' "{$x}"
+---
+{'{{ x }}'}
+---
+{'{%'}
+---
+{block name=title}Hello{/block}
+---
+{block name=outer}{block name=inner}content{/block}{/block}
+---
+{block name=sidebar}{$x}{/block}
+---
+{include file="foo/bar.tpl"}{include 'foo/bar.tpl'}{include file="foo/bar.tpl" x=5}
+>>> foo/bar.tpl
+<{$x}>
+---
+{include file=$template}
+>>> foo/bar.tpl
+<{$x}>
+>>> data.json
+{"foo": {"a": {"b": {"c": "abc"}, "x": {"c": "axc"}, "7": {"c": "a7c"}, "xc": "axc2"}, "bar": {"baz": ["b0", "b1", "b2", "b3", {"baz": "b4baz"}], "1": "bar1", "hello": "fbh"}, "hello": "fh", "x": {"baz": "fxbaz"}, "1": "one", "4": {"baz": "f4baz", "x": "f4x"}, "5": "five", "6": "six", "0": "zero"}, "b": "x", "c": "baz", "x": 2, "y": 3, "n3": 3, "key": "bar", "hello": "hello", "str": "some <i>string</i> & \"more\"", "items": {"k1": "v1", "k2": "v2", "k3": "v3"}, "list": ["a", "b", "c"], "rows": {"cols": ["c1", "c2"]}, "empty": [], "t": true, "f": false, "nul": null, "zero": 0, "foo_bar": "FOOBAR", "foo_x_buh_y": "DYN", "foo_5": "dyn5", "foo_2": "dyn2", "p": "x", "q": "y", "needle": "SOME", "replacement": "any", "person": {"name": "Ann", "age": 36, "tags": ["t1", "t2"]}, "template": "foo/bar.tpl"}
+---
+{include file='a.tpl' title=$hello}{include "`$c`.tpl"}{include "$c.tpl" x=$x+1 inline}
+>>> a.tpl
+{$title}
+>>> baz.tpl
+z{$x}
+---
+{extends file="base.tpl"}{block name=title}Page{/block}
+>>> base.tpl
+{block name="title"}T{/block}{block name="content"}Body{/block}
+---
+{extends "base.tpl"}{block title}{$smarty.block.parent}{$hello}{/block}
+>>> base.tpl
+{block title}T{/block}
+---
+{config_load file='main.conf' section='web'}{#a#}{$smarty.config.b}{#c#|upper}{if #a#}x{/if}{"{#a#}"}{getparams a=#a#}
+>>> main.conf
+a = 1
+[web]
+b = two
+c = "three"
+[other]
+a = 5
+---
+{'#{x}'}
+---
+{$z={counter start=5}}{$z}
+---
+{assign var=z value={counter start=5}}{$z}
+---
+{getparams value="subdir/$hello.png"}

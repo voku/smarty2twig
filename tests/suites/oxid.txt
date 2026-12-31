@@ -1,0 +1,751 @@
+# Adapted from the tests of two other converters, both MIT licensed, see README.md:
+# https://github.com/OXID-eSales/smarty-to-twig-converter and https://github.com/AuchKeiner/to-twig
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false}
+>>> data.json
+{"foo": "foo", "bar": "bar", "bob": "Bob", "x": "xval", "a": 2, "b": 3, "iPicCount": 4, "link": "http://example.com/?a=1&b=2", "links": ["l1", "l2"], "name": "Ann <b>", "contacts": {"fax": "555-222-9876", "0": "zero", "2": ["two-zero"], "email": "zaphod@slartibartfast.example.com", "phone": {"home": "555-444-3333"}}, "contact": {"fax": "1", "phone": "2"}, "list": [{"home": 1, "cell": 2}, {"home": 3, "cell": 4}], "myColors": ["red", "green", "blue"], "empty": [], "Errors": {"basket": ["e1", "e2"]}, "articleList": {"a1": "Article 1", "a2": "Article 2", "a3": "Article 3"}, "t": true, "f": false, "n": null, "arr": [0, 1, 2, 3], "awesome": {"sauce": [0, 5]}, "long": "This is a really long sentence, much longer than the limit"}
+---
+[{assign var="name" value="Bob"}][{$name}]
+---
+[{ assign var="name" value="Bob" }][{ $name }]
+---
+[{assign var="name" value=$bob}][{$name}]
+---
+[{assign "name" "Bob"}][{$name}]
+---
+[{assign var="foo" "bar" scope="global"}][{$foo}]
+---
+[{assign var="where" value=$object->me()}][{$where->hello}]
+---
+[{assign var="template_title" value="MY_WISH_LIST"|lower}][{$template_title}]
+---
+[{assign var="sBtnStyle" value=$x|cat:"; "}][{$sBtnStyle}]
+---
+[{assign var="sBtnStyle" value="a; b"|cat:$x|cat:"; "}][{$sBtnStyle}]
+---
+[{assign var="arr" value=[1,2]}][{$arr.1}]
+---
+[{assign var='x' value="[$x]"}][{$x}]
+---
+[{capture name="foo"}] bar [{/capture}][{$smarty.capture.foo}]
+---
+[{ capture name="foo"}] bar [{ /capture }][{$smarty.capture.foo}]
+---
+[{capture append="foo"}] bar [{/capture}][{foreach from=$foo item=i}][{$i}],[{/foreach}]
+---
+[{ capture append="list" }] bar [{ /capture }][{$list.2}]
+---
+[{capture append="foo2" }] bar [{ /capture}][{capture append="foo2" }] baz [{ /capture}][{foreach from=$foo2 item=i}][{$i}],[{/foreach}]
+---
+[{capture assign="foo"}] bar [{/capture}][{$foo}]
+---
+[{ capture assign="foo" }] bar [{ /capture }][{$foo}]
+---
+[{* foo *}]
+---
+[{*foo*}]x
+---
+[{* foo *}] bar [{* baz *}]
+---
+[{*foo
+bar*}]
+x
+---
+[{*
+ [{$foo}]
+*}]y
+---
+a[{* {# foo #} *}]b
+---
+[{ldelim}][{rdelim}]
+---
+[{literal}]{{ foo }} {% if %} {# x #} [{$foo}][{/literal}]
+---
+[{literal}]
+<script>var x = {a: 1};</script>
+[{/literal}]
+x
+---
+<script>if (a) { b(); }</script>{$foo}{ $foo }
+---
+[{$smarty.cookies.foo}]
+---
+[{ $smarty.cookies.foo }]
+---
+[{$smarty.get.foo}]
+---
+[{$smarty.cookies.foo}][{$smarty.get.foo}]
+---
+[{if $object->pass(1) && $smarty.cookies.foo != '1'}]x[{/if}]
+---
+[{if $object->pass(1) && $smarty.get.foo != '1'}]x[{/if}]
+---
+[{if $smarty.get.nothing}]a[{else}]b[{/if}]
+---
+[{if $foo === "foo"}]a[{/if}][{if $foo !== "foo"}]b[{/if}][{if $a === 2}]c[{/if}][{if $a === "2"}]d[{/if}]
+---
+[{if $arr.0 === 0}]a[{/if}][{if $n === null}]b[{/if}]
+---
+[{strip}]
+<tag1>
+	<tag2>
+		content
+		</tag2>
+	</tag1>
+[{/strip}]
+---
+[{mailto address='me@example.com'}]
+---
+[{mailto address='me@example.com' text='send me some mail'}]
+---
+[{mailto address='me@example.com' subject='Subject of email' extra='class="email"'}]
+---
+[{mailto address='me@example.com' cc='you@example.com,they@example.com' extra='class="email"'}]
+---
+[{insert name='testInsert' ident='foo'}]
+---
+[{ insert name="testInsert" tpl="widget/minibasket/newbasketitemmsg.tpl" type="message" }]
+---
+[{$foo}]
+---
+[{ $foo }]
+---
+[{$contacts.fax}]
+---
+[{$contacts.phone.home}]
+---
+[{$contacts[0]}]
+---
+[{$contacts[2][0]}]
+---
+[{$contacts["fax"]}]
+---
+[{$contacts['phone']['home']}]
+---
+[{$object->hello}]
+---
+[{$object->myhello($foo)}]
+---
+[{$object->me()->child->hello}]
+---
+[{$object->hello|cat:$object->myhello()}]
+---
+[{$object->pass("a.b, c.d")}]
+---
+[{$object->pass("$foo/$bar.png")}]
+---
+[{$foo|escape}]
+---
+[{$long|truncate:20}]
+---
+[{$long|truncate:20:"":true}]
+---
+[{$long|truncate:30:"[...]"}]
+---
+[{$long|truncate}]
+---
+[{$long|truncate:25:"..":true:true}]
+---
+[{$foo|default:"x"|upper}]
+---
+[{$undefined|default:$bar}]
+---
+[{$foo|upper|lower|capitalize}]
+---
+[{$name|strip_tags}]
+---
+[{$long|count_words}] [{$long|count_characters}]
+---
+[{$long|regex_replace:"/[aeiou]/":"*"}]
+---
+[{$long|replace:"really":"not"}]
+---
+[{$foo|indent:4:"."}]
+---
+[{"now"|date_format:"%Y"|count_characters}]
+---
+[{3.14159|string_format:"%.2f"}]
+---
+[{$long|wordwrap:20:"\n"}]
+---
+[{$name|escape:"html"}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "modes": ["off", "raw"]}
+---
+[{$name|escape:"htmlall"}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "modes": ["off", "raw"]}
+---
+[{counter}]
+---
+[{ counter }]
+---
+[{counter}][{counter}]
+---
+[{counter start=2}],[{counter}]
+---
+[{counter skip=2}],[{counter}],[{counter}]
+---
+[{counter direction="down"}],[{counter}]
+---
+[{counter direction=down}],[{counter}]
+---
+[{counter direction="up"}],[{counter}]
+---
+[{counter direction=up}],[{counter}]
+---
+[{counter print=false}]|[{counter}]
+---
+[{counter print=true}],[{counter}]
+---
+[{counter name="foo"}],[{counter}],[{counter name="foo"}]
+---
+[{counter assign="foo"}]|[{$foo}]|[{counter}]|[{$foo}]
+---
+[{counter name="counter" assign="countdown_nr"}][{$countdown_nr}]
+---
+[{counter name="foo" start=3 skip=4 direction=down print=true assign="bar"}],[{counter name="foo" print=true}],[{$bar}]
+---
+[{counter start=0 skip=2}]<br />
+[{counter}]<br />
+[{counter}]<br />
+[{counter}]<br />
+---
+[{foreach from=$myColors item=c}][{counter}]:[{$c}] [{/foreach}]
+---
+[{counter start=0 print=false}][{foreach from=$myColors item=c}][{counter}]:[{$c}] [{/foreach}]
+---
+[{cycle values="val1,val2,val3"}],[{cycle}],[{cycle}],[{cycle}]
+---
+[{cycle values="val1:val2:val3" delimiter=":"}],[{cycle}]
+---
+[{cycle values="val1,val2,val3" assign="var"}][{$var}]
+---
+[{cycle values="val1:val2:val3" delimiter=":" assign="var"}][{$var}][{cycle assign="var"}][{$var}]
+---
+[{cycle values="val1:val2:val3" delimiter=":" print=false advance=false reset=true}]|[{cycle}]
+---
+[{cycle values="val1:val2:val3" delimiter=":" print=false advance=false reset=true assign='var'}][{$var}]|[{cycle}]
+---
+[{cycle values='val1:val2:val3' delimiter=':' print=false advance=false reset=true}]
+---
+[{foreach from=$list item=i}]<tr class="[{cycle values="odd,even"}]">[{$i.home}]</tr>
+[{/foreach}]
+---
+[{foreach from=$myColors item=i}][{cycle name=a values="1,2"}][{cycle name=b values="x,y,z"}] [{/foreach}]
+---
+[{cycle values=$myColors}][{cycle values=$myColors}]
+---
+[{foreach from=$myColors item=i}][{cycle values="a,b" advance=false}][{cycle values="a,b"}] [{/foreach}]
+---
+[{math equation="x + y" x=$a y=$b}]
+---
+[{math equation="x - y" x=$a y=$b}]
+---
+[{math equation="x * y" x=$a y=$b}]
+---
+[{math equation="x / y" x=$a y=$b}]
+---
+[{math equation="pow(x,y)" x=$a y=$b}]
+---
+[{math equation="rand(x,x)" x=$a y=$b}]
+---
+[{math equation="max(x,y)" x=$a y=$b}]
+---
+[{math equation="min(x,y)" x=$a y=$b}]
+---
+[{math equation="log(x,y)" x=$a y=$b}]
+---
+[{math equation="(x + y) * 2" x=$a y=$b}]
+---
+[{math equation="x+y*2" x=$a y=$b}]
+---
+[{math equation="x % y" x=$a y=$b}]
+---
+[{math equation="x*x-y/2" x=$a y=$b}]
+---
+[{math equation="round(x/y)" x=$a y=$b}]
+---
+[{math equation="floor(y/x)" x=$a y=$b}]
+---
+[{math equation="ceil(y/x)" x=$a y=$b}]
+---
+[{math equation="abs(x-y)" x=$a y=$b}]
+---
+[{math equation="sqrt(x+7)" x=$a y=$b}]
+---
+[{math equation="(x) + (y)" x=$a y=$b}]
+---
+[{math equation="x + y" x=1 y=2 assign="foo"}][{$foo}]
+---
+[{math equation="x + y" x=1 y=2 format="%.2f"}]
+---
+[{math equation="x + y" x=1 y=2 format="%05d" assign="z"}][{$z}]
+---
+[{math equation="x + y" x="1" y="2"}]
+---
+[{math equation="x + y" x=$a+1 y=$b*2}]
+---
+[{math equation="x + y" x=$arr.2 y=$object->isSet}]
+---
+[{math equation="pow(x,y)" x=1 y=2 assign="foo"}][{$foo}]
+---
+[{math equation="pow(x,y)" x=1 y=2 format="%.2f"}]
+---
+[{math equation="pow(x,y)" x=1 y=2 format="%05d" assign="z"}][{$z}]
+---
+[{math equation="pow(x,y)" x="1" y="2"}]
+---
+[{math equation="pow(x,y)" x=$a+1 y=$b*2}]
+---
+[{math equation="pow(x,y)" x=$arr.2 y=$object->isSet}]
+---
+[{math equation="x / y" x=1 y=2 assign="foo"}][{$foo}]
+---
+[{math equation="x / y" x=1 y=2 format="%.2f"}]
+---
+[{math equation="x / y" x=1 y=2 format="%05d" assign="z"}][{$z}]
+---
+[{math equation="x / y" x="1" y="2"}]
+---
+[{math equation="x / y" x=$a+1 y=$b*2}]
+---
+[{math equation="x / y" x=$arr.2 y=$object->isSet}]
+---
+[{math equation="abs(x)" x=3.4}]
+---
+[{math equation="ceil(x)" x=3.4}]
+---
+[{math equation="cos(x)" x=3.4}]
+---
+[{math equation="exp(x)" x=3.4}]
+---
+[{math equation="floor(x)" x=3.4}]
+---
+[{math equation="log(x)" x=3.4}]
+---
+[{math equation="log10(x)" x=3.4}]
+---
+[{math equation="round(x)" x=3.4}]
+---
+[{math equation="sin(x)" x=3.4}]
+---
+[{math equation="sqrt(x)" x=3.4}]
+---
+[{math equation="tan(x)" x=3.4}]
+---
+[{math equation="pi()"}]
+---
+[{math equation="a + b - c * d / e" a=1 b=2 c=3 d=4 e=5 format="%.2f"}]
+---
+[{ math equation="pow(x,y)" x=$a y=$b }]
+---
+[{math equation='x * 2' x=$a}]
+---
+[{math equation=$eq x=$a}]
+>>> data.json
+{"a": 2, "eq": "x*3+1"}
+---
+[{config_load file="t.conf"}][{math equation="height * width / division" height=$a width=$b division=#d#}]
+>>> t.conf
+d = 3
+---
+[{foreach from=$myColors item=color}]
+foo [{$color}]
+[{/foreach}]
+---
+[{foreach $myColors as $color}]
+foo [{$color}]
+[{/foreach}]
+---
+[{foreach $contact as $key => $value}]
+[{$key}]: [{$value}]
+[{/foreach}]
+---
+[{foreach key=key item=item from=$contact}]
+[{$key}]: [{$item}]
+[{/foreach}]
+---
+[{foreach name=outer item=contact from=$list}]<hr />
+[{foreach key=key item=item from=$contact}]
+[{$key}]: [{$item}]<br />
+[{/foreach}]
+[{/foreach}]
+---
+[{foreach from=$empty item=i}]
+foo
+[{foreachelse}]
+bar
+[{/foreach}]
+---
+[{foreach from=$undefined item=i}]foo[{foreachelse}]bar[{/foreach}]
+---
+[{foreach from=$Errors.basket item=oEr key=key}]
+[{$key}][{$oEr}]
+[{/foreach}]
+---
+[{foreach from=$articleList key=iProdNr item='product' name='compareArticles'}]
+[{if $smarty.foreach.compareArticles.first}]first[{/if}][{if $smarty.foreach.compareArticles.last}]last[{/if}]
+[{$smarty.foreach.compareArticles.index}][{$smarty.foreach.compareArticles.iteration}][{$smarty.foreach.compareArticles.total}] [{$iProdNr}] [{$product}]
+[{/foreach}]
+---
+[{foreach from=$list item=i name=o}][{foreach from=$i item=j name=i}][{$smarty.foreach.o.index}].[{$smarty.foreach.i.index}]=[{$j}][{if !$smarty.foreach.i.last}],[{/if}][{/foreach}][{if !$smarty.foreach.o.last}];[{/if}][{/foreach}]
+---
+[{foreach from=$object->list item=i}][{$i}][{/foreach}]
+---
+[{foreach from=$object->pass($myColors) item=i}][{$i}][{/foreach}]
+---
+[{foreach from=$myColors|@array_reverse item=i}][{$i}][{/foreach}]
+---
+[{foreach from="a,b"|explode:"c" item=i}][{$i}][{/foreach}]
+---
+[{foreach from=$myColors item=color}][{if $color == "green"}][{continue}][{/if}][{$color}][{/foreach}]
+---
+[{foreach $myColors as $c}][{$c@index}][{$c@first}][{$c@last}][{$c}][{/foreach}]
+---
+[{section name=picRow loop=10}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=10 step=1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=10 step=2}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=$iPicCount}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=$iPicCount step=1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=$iPicCount step=2}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "twig": "0:1F 2:2L "}
+---
+[{section name=picRow loop=$iPicCount+1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=$iPicCount+1 step=1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=$iPicCount+1 step=2}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "twig": "0:1F 2:2 4:3L "}
+---
+[{section name=picRow loop=$myColors}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=$myColors step=1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow loop=$myColors step=2}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "twig": "0:1F 2:2L "}
+---
+[{section name=picRow start=1 loop=10}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=10 step=1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=10 step=2}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=$iPicCount}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=$iPicCount step=1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=$iPicCount step=2}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "twig": "1:1F 3:2L "}
+---
+[{section name=picRow start=1 loop=$iPicCount+1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=$iPicCount+1 step=1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=$iPicCount+1 step=2}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "twig": "1:1F 3:2L "}
+---
+[{section name=picRow start=1 loop=$myColors}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=$myColors step=1}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+---
+[{section name=picRow start=1 loop=$myColors step=2}][{$smarty.section.picRow.index}]:[{$smarty.section.picRow.iteration}][{if $smarty.section.picRow.first}]F[{/if}][{if $smarty.section.picRow.last}]L[{/if}] [{/section}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "twig": "1:1FL "}
+---
+[{section name=picRow start=1 loop=10}]
+x
+[{/section}]
+---
+[{ section name=picRow start=1 loop=10 }]foo[{ /section }]
+---
+[{section name=picRow start=1 loop=$iPicCount+1 step=1}][{assign var="iIndex" value=$smarty.section.picRow.index}][{$iIndex}][{/section}]
+---
+[{section name=picRow start=1 loop=$iPicCount+1 step=1}][{assign var="iIndex" value=$smarty.section.picRow.first}][{if $iIndex}]first[{/if}][{/section}][{$iIndex}]
+---
+[{section name=i loop=$myColors}][{$myColors[i]}][{if !$smarty.section.i.last}], [{/if}][{/section}]
+---
+[{section name=i loop=$list}][{$list[i].home}]/[{$list[i].cell}]
+[{sectionelse}]nothing[{/section}]
+---
+[{section name=i loop=$empty}]x[{sectionelse}]nothing[{/section}]
+---
+[{section name=i loop=$myColors max=2}][{$myColors[i]}][{/section}] [{section name=i loop=$myColors step=-1}][{$myColors[i]}][{/section}]
+---
+[{if $foo}]yes[{else}]no[{/if}]
+---
+[{if !$foo}]yes[{else}]no[{/if}]
+---
+[{if not $foo}]yes[{else}]no[{/if}]
+---
+[{if $foo and $awesome.sauce.1}]yes[{else}]no[{/if}]
+---
+[{if $foo && $foo|cat:"foo"}]yes[{else}]no[{/if}]
+---
+[{if $foo|strlen:3 or !$arr[3]}]yes[{else}]no[{/if}]
+---
+[{if $foo or $object->isNull}]yes[{else}]no[{/if}]
+---
+[{if !$foo or $object->isSet or $foo|cat:"hello"}]yes[{else}]no[{/if}]
+---
+[{if ($foo and $f) or $foo and ($n or ($foo and $bar))}]yes[{else}]no[{/if}]
+---
+[{if ($f and $bar) or $n}]yes[{else}]no[{/if}]
+---
+[{if (((($foo))))}]yes[{else}]no[{/if}]
+---
+[{if ((($foo)))}]yes[{else}]no[{/if}]
+---
+[{if $awesome.sauce[1] and $bar and "hello"}]yes[{else}]no[{/if}]
+---
+[{if $x|cat:"; "}]yes[{else}]no[{/if}]
+---
+[{if $x|cat:"color:#"}]yes[{else}]no[{/if}]
+---
+[{if $x|cat:"{"}]yes[{else}]no[{/if}]
+---
+[{if $link|replace:"http":"https"}]yes[{else}]no[{/if}]
+---
+[{if $link|replace:"http":"https" == "https://example.com/?a=1&b=2"}]yes[{else}]no[{/if}]
+---
+[{if $link|sprintf:"pattern"}]yes[{else}]no[{/if}]
+---
+[{if $object->pass("media/")}]yes[{else}]no[{/if}]
+---
+[{if $object->myhello("shop, demo", false)}]yes[{else}]no[{/if}]
+---
+[{if $object->myhello("a)","(b")}]yes[{else}]no[{/if}]
+---
+[{if $foo == "foo"}]yes[{else}]no[{/if}]
+---
+[{if $foo eq "foo"}]yes[{else}]no[{/if}]
+---
+[{if $foo ne "foo"}]yes[{else}]no[{/if}]
+---
+[{if $foo neq "bar"}]yes[{else}]no[{/if}]
+---
+[{if $a gt 1}]yes[{else}]no[{/if}]
+---
+[{if $a gte 2}]yes[{else}]no[{/if}]
+---
+[{if $a ge 3}]yes[{else}]no[{/if}]
+---
+[{if $a lt 3}]yes[{else}]no[{/if}]
+---
+[{if $a lte 2}]yes[{else}]no[{/if}]
+---
+[{if $a le 1}]yes[{else}]no[{/if}]
+---
+[{if $a == 2 && $b != 2}]yes[{else}]no[{/if}]
+---
+[{if $a is even}]yes[{else}]no[{/if}]
+---
+[{if $b is odd}]yes[{else}]no[{/if}]
+---
+[{if $a is not even}]yes[{else}]no[{/if}]
+---
+[{if $a is div by 2}]yes[{else}]no[{/if}]
+---
+[{if $a mod 2}]yes[{else}]no[{/if}]
+---
+[{if $a%2 == 0}]yes[{else}]no[{/if}]
+---
+[{if $a+1 == $b}]yes[{else}]no[{/if}]
+---
+[{if $a + 1 > $b || $t}]yes[{else}]no[{/if}]
+---
+[{if isset($foo)}]yes[{else}]no[{/if}]
+---
+[{if isset($nothing)}]yes[{else}]no[{/if}]
+---
+[{if !isset($nothing)}]yes[{else}]no[{/if}]
+---
+[{if empty($empty)}]yes[{else}]no[{/if}]
+---
+[{if !empty($empty)}]yes[{else}]no[{/if}]
+---
+[{if isset($foo) && $foo}]yes[{else}]no[{/if}]
+---
+[{if $foo|@count == 1}]yes[{else}]no[{/if}]
+>>> settings.json
+{"left": "[{", "right": "}]", "auto_literal": false, "twig": "no"}
+---
+[{if $myColors|@count > 2}]yes[{else}]no[{/if}]
+---
+[{if $smarty.get.foo == "GET"}]yes[{else}]no[{/if}]
+---
+[{if in_array("red",$myColors)}]yes[{else}]no[{/if}]
+---
+[{if "red"|in_array:$myColors}]yes[{else}]no[{/if}]
+---
+[{if is_array($myColors)}]yes[{else}]no[{/if}]
+---
+[{if $foo|upper == "FOO"}]yes[{else}]no[{/if}]
+---
+[{if $name|escape != $name}]yes[{else}]no[{/if}]
+---
+[{if $a&&$b}]yes[{else}]no[{/if}]
+---
+[{if $a||$f}]yes[{else}]no[{/if}]
+---
+[{if !$a&&!$b}]yes[{else}]no[{/if}]
+---
+[{if $foo==$foo}]yes[{else}]no[{/if}]
+---
+[{if -1 < $a}]yes[{else}]no[{/if}]
+---
+[{if $a >= -2}]yes[{else}]no[{/if}]
+---
+[{if $n == null}]yes[{else}]no[{/if}]
+---
+[{if $t == true}]yes[{else}]no[{/if}]
+---
+[{if $f == false}]yes[{else}]no[{/if}]
+---
+[{if $f==$n}]yes[{else}]no[{/if}]
+---
+[{if $object->isNull || $object->hello}]yes[{else}]no[{/if}]
+---
+[{if $t xor $f}]yes[{else}]no[{/if}]
+---
+[{if $t xor $t}]yes[{else}]no[{/if}]
+---
+[{if not ($t and $f)}]yes[{else}]no[{/if}]
+---
+[{if !($t && $t)}]yes[{else}]no[{/if}]
+---
+[{if $a > 1 and $a < 3}]yes[{else}]no[{/if}]
+---
+[{if ($a > 1 and $a < 3) or $b == 5}]yes[{else}]no[{/if}]
+---
+[{if $a>1 and not $f}]yes[{else}]no[{/if}]
+---
+[{if $foo|default:"x" == "foo"}]yes[{else}]no[{/if}]
+---
+[{if $a.b}]yes[{else}]no[{/if}]
+---
+[{if $foo}]
+bar
+[{/if}]
+---
+[{ if $foo }]
+bar
+[{ /if }]
+---
+[{if $foo}]
+bar
+[{else}]
+foo[{/if}]
+---
+[{if $f}]
+bar
+[{elseif $bar}]
+foo[{/if}]
+---
+[{if $f}]
+bar
+[{else if $bar}]
+foo
+[{else}]bar[{/if}]
+---
+[{if $f}]
+bar
+[{elseif $awesome.sauce[1] and $n and "hello"}]
+foo[{else}]
+baz
+[{/if}]
+---
+[{if $f}]
+bar
+[{elseif ($foo and $f) or $foo and ($bar or ($foo and $n))}]
+foo[{/if}]
+---
+[{if $foo}][{if $f}]a[{else}]b[{/if}][{else}]c[{/if}]
+---
+[{if $t}]
+  [{if $t}]
+    x
+  [{/if}]
+[{/if}]
+y
+---
+[{include file="page_header.tpl"}]|[{ include file='page_header.tpl' }]
+>>> page_header.tpl
+<h1>[{$foo}]</h1>
+---
+[{include file="footer.tpl" foo="bar" links=$myColors}][{$foo}]
+>>> footer.tpl
+[{$foo}] [{foreach from=$links item=l}][{$l}][{/foreach}]
+---
+[{include file="sub/footer.tpl" foo=$object->hello|upper links=$links|@count}]
+>>> sub/footer.tpl
+[{$foo}] [{$links}]
+---
+[{include file="$foo.tpl"}][{include file=$foo|cat:".tpl"}][{include file="`$foo`.tpl"}]
+>>> foo.tpl
+<[{$bar}]>
+---
+[{include file="a.tpl" assign=x}][[{$x}]]
+>>> a.tpl
+a[{$foo}]
+---
+[{foreach from=$myColors item=c}][{include file="a.tpl" color=$c}][{/foreach}]
+>>> a.tpl
+a[{$color}] 
+---
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+---
+[{extends file="parent.tpl"}]
+[{block name="title"}]Page Title[{/block}]
+>>> parent.tpl
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+---
+[{extends file="parent.tpl"}]
+[{block "title"}]Page Title[{/block}]
+>>> parent.tpl
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+---
+[{extends file="parent.tpl"}]
+[{block name="title" prepend}]
+Page Title
+[{/block}]
+>>> parent.tpl
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+---
+[{extends file="parent.tpl"}]
+[{block name="title" append}] - Page Title[{/block}]
+>>> parent.tpl
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+---
+[{extends file="parent.tpl"}]
+[{block name="title"}]
+You will see now - [{$smarty.block.parent}] - here
+[{/block}]
+>>> parent.tpl
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+---
+[{extends file="parent.tpl"}]
+[{block name="title"}][{$smarty.block.parent}][{/block}][{block name="body"}][{$foo}][{/block}]
+>>> parent.tpl
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+---
+[{extends file="parent.tpl"}]
+[{block name="title"}][{if $foo}][{$smarty.block.parent}][{else}]x[{/if}][{/block}]
+>>> parent.tpl
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+---
+[{extends file="mid.tpl"}][{block name="title"}]Child [{$smarty.block.parent}][{/block}]
+>>> parent.tpl
+<title>[{block name="title"}]Default Title[{/block}]</title>[{block "body"}]B[{/block}]
+>>> mid.tpl
+[{extends file="parent.tpl"}][{block name="title"}]Mid [{$smarty.block.parent}][{/block}][{block name="body"}]mid[{/block}]
