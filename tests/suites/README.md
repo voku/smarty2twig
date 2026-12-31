@@ -10,7 +10,7 @@ need templates and data, the expected results of the original tests are not used
 | `jsmart.txt` | 648 | [umakantp/jsmart](https://github.com/umakantp/jsmart) (3ec0ce2657), [miroshnikov/jsmart](https://github.com/miroshnikov/jsmart) (98b66e0a35): Smarty in JavaScript | MIT, © 2016 Max Miroshnikov, © 2021 Umakant Patil |
 | `oxid.txt` | 307 | [OXID-eSales/smarty-to-twig-converter](https://github.com/OXID-eSales/smarty-to-twig-converter) (fe6299f678), [AuchKeiner/to-twig](https://github.com/AuchKeiner/to-twig) (5bc8bf8911): converters | MIT, © 2013 sankar suda |
 | `syntax.txt` | 577 | [Osso/smartytotwig](https://github.com/Osso/smartytotwig) (3f5a5e695c): converter, [3n9/smartyast](https://github.com/3n9/smartyast) (5ca39e8563): parser | MIT, © 2014 Alessio Deiana, © 2026 3n9 |
-| `regressions.txt` | 37 | our own: bugs found by code reviews, not taken from another project | MIT |
+| `regressions.txt` | 46 | our own: bugs found by code reviews, not taken from another project | MIT |
 
 The cases are adapted, not copied one to one: reduced to templates and data, with other names for the test classes and functions
 (see `plugins.php`), and combined with more variants. Only used for testing, nothing of it ends up in converted projects.

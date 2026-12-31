@@ -905,18 +905,25 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         }
     }
 
-    /** The first line of a template with a local {config_load}. It's part of the context: recursive templates have one each, and it's gone after an exception. */
+    /**
+     * The first line of a template with a local {config_load}, and in front of an {% include %} if the included template can't restore them.
+     * It's part of the context: recursive templates have their own, and it's gone after an exception.
+     */
     public static function configSave(array &$context): void
     {
         self::$savedConfigs ??= new WeakMap();
-        self::$savedConfigs[$context['_smarty_config'] = new ArrayObject(SmartyTwig::last()->smarty->configVars)] = true;
+        self::$savedConfigs[$context['_smarty_config'][] = new ArrayObject(SmartyTwig::last()->smarty->configVars)] = true;
     }
 
-    /** ... and the last line */
+    /** ... and the last line, or behind the {% include %} */
     public static function configRestore(array &$context): void
     {
-        SmartyTwig::last()->smarty->configVars = $context['_smarty_config']->getArrayCopy();
-        unset(self::$savedConfigs[$context['_smarty_config']], $context['_smarty_config']);
+        $saved = array_pop($context['_smarty_config']);
+        SmartyTwig::last()->smarty->configVars = $saved->getArrayCopy();
+        unset(self::$savedConfigs[$saved]);
+        if (!$context['_smarty_config']) {
+            unset($context['_smarty_config']);
+        }
     }
 
     /** Smarty has one scope per template, Twig has one per block: remember the variables at the end of a block, get them after it. */

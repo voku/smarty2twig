@@ -808,7 +808,8 @@ final class TemplateConverter
 
     // ---- if
 
-    private function condition(string $s): string
+    /** @param array|null $assign the code for {while $x = foo()} goes in here: the value which ends the loop isn't assigned */
+    private function condition(string $s, ?array &$assign = null): string
     {
         $x = $this->parse($s);
         $open = (bool)$x->match('\s*\(\s*(?=\$)');
@@ -826,7 +827,7 @@ final class TemplateConverter
                 $x->match('\s+nocache\b');
                 $this->done($x);
                 for ($t = $target; $t[0] === 'attr' && $this->literal($t[2]) !== null; $t = $t[1]);
-                if ($t[0] === 'attr') { // $x[] can't be read, and $x[$i++] only once: use the value
+                if ($t[0] === 'attr' || $assign !== null) { // $x[] can't be read, and $x[$i++] only once: use the value
                     $target = $value;
                     if ($this->literal($value) === null) {
                         $target = ['raw', '_value' . ++$this->counter, self::PRIMARY];
@@ -835,8 +836,12 @@ final class TemplateConverter
                     }
                     $value = $target;
                 }
+                $before = count($this->pre);
                 [$code] = $this->assignCode($assigned, $value);
                 $this->pre[] = ['c', "{% $code %}", 'stmt', false];
+                if ($assign !== null) {
+                    $assign = array_splice($this->pre, $before);
+                }
 
                 return $this->c($target);
             }
@@ -1032,15 +1037,15 @@ final class TemplateConverter
     {
         $this->openLoop('while', ['item' => '_', 'src' => 'smarty_forever()'], static fn () => 'for _ in smarty_forever()');
         try {
-            $c = $this->condition($rest); // it's evaluated inside of the Twig loop, so $foo@index is the one of the parent loop
+            $assign = [];
+            $c = $this->condition($rest, $assign); // it's evaluated inside of the Twig loop, so $foo@index is the one of the parent loop
         } catch (ConvertError $e) {
             array_pop($this->stack);
             array_pop($this->loops);
             throw $e;
         }
-        $assign = str_starts_with($c, '_value') ? array_pop($this->pre) : null; // {while $x[] = foo()}: not the value which ends the loop
         $this->mark('if not (' . $c . ') %}{% break %}{% endif');
-        $assign && $this->add($assign);
+        array_map($this->add(...), $assign);
     }
 
     private function tagSection(SmartyExpr $x): void
@@ -1405,7 +1410,10 @@ final class TemplateConverter
         $exports = $isScoped || $this->project->exportsVariables($name);
         $dropsExports = !$exports && $name !== null && isset($this->project->includeScopes[basename($name)]); // included with a scope somewhere else
         $dropsExports && $this->stmt('do smarty_import_start()');
+        $leaksConfig = $this->project->leaksConfig($name);
+        $leaksConfig && $this->stmt('do smarty_config_save()');
         $this->includeCode($this->templateName($file), $vars, isset($a['assign']) ? $this->varName($a['assign'], '{include assign=}') : null);
+        $leaksConfig && $this->stmt('do smarty_config_restore()');
         if ($isScoped && $name === null) {
             $this->report('warn', 'dynamic {include} with a scope: please add this scope to the {assign}s in the included templates');
         }
@@ -1716,8 +1724,8 @@ final class TemplateConverter
     {
         $a = $this->named($this->withoutNocache($x->attributes()), ['file', 'section']);
         $file = $a['file'] ?? throw new ConvertError('{config_load} without "file"');
-        $isLocal = in_array($this->literal($a['scope'] ?? null), [null, 'local'], true) && !$this->isChild && isset($this->project->localConfig[basename($this->file)]);
-        $this->hasLocalConfig = $this->hasLocalConfig || $isLocal;
+        $isLocal = in_array($this->literal($a['scope'] ?? null), [null, 'local'], true) && isset($this->project->localConfig[basename($this->file)]);
+        $this->hasLocalConfig = $this->hasLocalConfig || ($isLocal && !$this->isChild); // with {extends}: see Project::leaksConfig()
         $this->mark('do smarty_config_load(' . $this->c($file) . (isset($a['section']) ? ', ' . $this->c($a['section']) : ($isLocal ? ', null' : '')) . ($isLocal ? ', true' : '') . ')', true);
     }
 
@@ -2216,12 +2224,14 @@ final class TemplateConverter
             case 'is':
                 return $this->isTest($a);
             case 'inc': // used as a value: do it before & correct the result
-                [, $var, $op, $prefix] = $a;
+                [, $var, $op, $prefix, $later] = $a;
                 $name = $this->vname($var);
                 $this->pre[] = ['c', '{% set ' . $this->wname($var) . " = $name $op 1 %}", 'stmt', false];
                 $this->assigned($var);
 
-                return $prefix ? [$name, self::PRIMARY] : [$name . ' ' . ($op === '+' ? '-' : '+') . ' 1', self::ADD];
+                $diff = $later + ($prefix ? 0 : (int)"{$op}1");
+
+                return $diff === 0 ? [$name, self::PRIMARY] : [$name . ($diff > 0 ? ' - ' : ' + ') . abs($diff), self::ADD];
         }
         throw new ConvertError("unsupported expression ($a[0])");
     }

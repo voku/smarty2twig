@@ -131,7 +131,8 @@ final class SmartyScanner
         return null;
     }
 
-    private function stringEnd(string $s, int $p): ?int
+    /** Position behind the closing quote of a string whose content starts at $p */
+    public function stringEnd(string $s, int $p): ?int
     {
         for ($n = strlen($s); $p < $n;) {
             if ($s[$p] === '\\') {
@@ -154,7 +155,7 @@ final class SmartyScanner
  *
  *  [str,v] [num,v] [const,true|false|null] [bare,id] [var,name] [dynvar,ast] [attr,base,key,kind] [secidx,name,prop] [call,base,name,args]
  *  [func,name,args] [static,class|ast,member,args|null] [mod,name,base,args] [bin,op,l,r] [is,test,negated,l,r] [not,e] [neg,e] [cast,type,e]
- *  [tern,c,a,b] [elvis,a,b] [arr,[[k,v]..]] [dq,parts] [sub,source] [config,ast] [loopprop,name,prop] [inc,var,op,prefix] [tag,source]
+ *  [tern,c,a,b] [elvis,a,b] [arr,[[k,v]..]] [dq,parts] [sub,source] [config,ast] [loopprop,name,prop] [inc,var,op,prefix,later] [tag,source]
  */
 final class SmartyExpr
 {
@@ -165,6 +166,8 @@ final class SmartyExpr
     private int $n;
     private int $tern = 0;
     private bool $noArgs = false;
+    /** inside of a string: the code behind it */
+    private ?string $rest = null;
 
     // PHP's own precedence, because Smarty just compiles to PHP
     private const OPS = [
@@ -174,7 +177,8 @@ final class SmartyExpr
     private const WORDS = ['eq' => '==', 'ne' => '!=', 'neq' => '!=', 'gt' => '>', 'ge' => '>=', 'gte' => '>=', 'lt' => '<', 'le' => '<=', 'lte' => '<=',
         'mod' => '%', 'and' => '&&', 'or' => '||', 'xor' => 'xor', 'matches' => 'matches'];
 
-    public function __construct(public string $s, private SmartyScanner $scan)
+    /** @param string $next the code behind $s, if that's only a part of a tag */
+    public function __construct(public string $s, private SmartyScanner $scan, private string $next = '')
     {
         $this->s = str_replace("\r\n", "\n", $s); // Smarty does the same
         $this->n = strlen($this->s);
@@ -306,7 +310,7 @@ final class SmartyExpr
             return ['not', $this->value($modifiers)];
         }
         if ($m = $this->match('(\+\+|--)\$(\w+)')) {
-            return ['inc', $m[2], $m[1][0], true];
+            return ['inc', $m[2], $m[1][0], true, $this->later($m[2])];
         }
         if ($m = $this->match('[+-]\s*')) {
             $v = $this->value($modifiers);
@@ -318,10 +322,49 @@ final class SmartyExpr
         }
         $v = $this->primary();
         if ($v[0] === 'var' && ($m = $this->match('\+\+|--'))) {
-            return ['inc', $v[1], $m[0][0], false];
+            return ['inc', $v[1], $m[0][0], false, $this->later($v[1])];
         }
+        $v = $this->read($v);
 
         return $modifiers ? $this->modifiers($v) : $v;
+    }
+
+    /** {foo($i, $i++)}: Twig counts in front of the whole tag, so correct the value of the first $i */
+    private function read(array $v): array
+    {
+        $later = $v[0] === 'var' ? $this->later($v[1]) : 0;
+
+        return $later === 0 ? $v : ['bin', $later > 0 ? '-' : '+', $v, ['num', (string)abs($later)]];
+    }
+
+    /** the sum of all $name++ (1) and $name-- (-1) behind the current position; the ones in strings and nested tags are done first, by Smarty too */
+    private function later(string $name): int
+    {
+        $s = $this->rest();
+        $sum = 0;
+        for ($p = 0, $n = str_contains($s, '++') || str_contains($s, '--') ? strlen($s) : 0; $p < $n && $s[$p] !== ';';) { // {for $i=0; $i<9; $i++}
+            if ($s[$p] === '"') {
+                $p = $this->scan->stringEnd($s, $p + 1) ?? $n;
+            } elseif ($this->scan->isTagStart($s, $p)) {
+                $p = $this->scan->tagEnd($s, $p + strlen($this->scan->l)) ?? $n;
+            } elseif (preg_match('~\G(?:\'(?:[^\'\\\\]|\\\\.)*+\'|\$' . $name . '(\+\+|--)|(\+\+|--)\$' . $name . '\b)~s', $s, $m, 0, $p)) {
+                $sum += match ($m[2] ?? $m[1] ?? '') {
+                    '++' => 1,
+                    '--' => -1,
+                    default => 0,
+                };
+                $p += strlen($m[0]);
+            } else {
+                ++$p;
+            }
+        }
+
+        return $sum;
+    }
+
+    private function rest(): string
+    {
+        return $this->rest ?? substr($this->s, $this->p) . $this->next;
     }
 
     /** "|foo:1:2|@bar" */
@@ -495,7 +538,7 @@ final class SmartyExpr
                 if ($m = $this->match('\w+')) {
                     $key = ctype_digit($m[0]) ? ['num', $m[0]] : ['str', $m[0]];
                 } elseif ($m = $this->match('\$(\w+)(?:@(\w+))?')) {
-                    $key = isset($m[2]) ? ['loopprop', $m[1], $m[2]] : ['var', $m[1]];
+                    $key = isset($m[2]) ? ['loopprop', $m[1], $m[2]] : $this->read(['var', $m[1]]);
                 } else {
                     $key = $this->braced();
                 }
@@ -545,6 +588,8 @@ final class SmartyExpr
     private function doubleQuoted(): array
     {
         ++$this->p;
+        $rest = $this->rest;
+        $this->rest ??= substr($this->s, $this->scan->stringEnd($this->s, $this->p) ?? $this->n) . $this->next;
         $parts = [];
         $buf = $source = '';
         $complex = false;
@@ -580,7 +625,7 @@ final class SmartyExpr
                 $source .= $this->scan->l . $m[0] . $this->scan->r;
             } elseif ($m = $this->match('\$([A-Za-z_]\w*)')) {
                 $flush();
-                $parts[] = ['var', $m[1]];
+                $parts[] = $this->read(['var', $m[1]]);
                 $source .= $this->scan->l . $m[0] . $this->scan->r;
             } elseif ($this->scan->isTagStart($this->s, $this->p)) {
                 $flush();
@@ -595,6 +640,7 @@ final class SmartyExpr
                 ++$this->p;
             }
         }
+        $this->rest = $rest;
         if ($complex) { // "a{if $b}c{/if} $d": convert the whole string as a small template of its own
             return ['sub', $source];
         }
@@ -628,7 +674,7 @@ final class SmartyExpr
             return ['str', $body === 'ldelim' ? $this->scan->l : $this->scan->r];
         }
         if (preg_match('~^([$"\'#(\[!]|\\\\?\w+(\\\\\w+)*(\(|::))~', $body)) {
-            $e = new self($body, $this->scan);
+            $e = new self($body, $this->scan, $inString ? $this->rest() : $this->s . $this->next); // {foo a=$i++ b={$i}}: a tag outside of a string is done first
             $ast = $e->expr();
             $nofilter = in_array([null, ['bare', 'nofilter']], $e->attributes(), true);
             $isVar = $body[0] === '$' && in_array($ast[0], self::VARIABLE, true);
