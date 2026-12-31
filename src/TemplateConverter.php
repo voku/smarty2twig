@@ -65,7 +65,7 @@ final class TemplateConverter
     private bool $isRaw = false;
     private bool $keepEscape = false;
     private bool $inString = false;
-    /** the last tag was an inlined {include file='string:...'} */
+    /** the last tag was an inlined {include file='string:...'} or {eval} */
     private bool $eatsNewline = false;
     private bool $hasLocalConfig = false;
     /** @var array<string, true> variables which are (sometimes) something else than an array */
@@ -187,8 +187,23 @@ final class TemplateConverter
         $nofilter = $nofilter || $this->isRaw || ($this->inString && in_array($ast[0], SmartyExpr::VARIABLE, true)); // "a{if $b}{$c}{/if}" is escaped later, as a whole
         if (($this->project->autoescape === 'raw' && $this->needsRaw($ast)) || ($nofilter && $this->project->autoescape === 'html')) {
             $code = ($prec < self::PRIMARY ? "($code)" : $code) . '|raw';
+        } elseif ($this->project->autoescape === 'html' && $this->isHtmlConstant($ast)) {
+            $code = ($prec < self::PRIMARY ? "($code)" : $code) . '|e';
         }
         $this->add(['c', '{{ ' . $code . ' }}', 'out', false]);
+    }
+
+    /** Twig doesn't escape constants, {{ '<b>' }} and {{ x ? '<b>' : y }}, Smarty does */
+    private function isHtmlConstant(array $ast): bool
+    {
+        return match ($ast[0]) {
+            'str', 'const' => (bool)preg_match('~[<>&"\']~', (string)$ast[1]),
+            'dq' => count($ast[1]) === 1 && (is_array($ast[1][0]) ? $this->isHtmlConstant($ast[1][0]) : $this->isHtmlConstant(['str', $ast[1][0]])),
+            'tern' => $this->isHtmlConstant($ast[2]) || $this->isHtmlConstant($ast[3]),
+            'elvis' => $this->isHtmlConstant($ast[1]) || $this->isHtmlConstant($ast[2]),
+            'bin' => $ast[1] === '??' && ($this->isHtmlConstant($ast[2]) || $this->isHtmlConstant($ast[3])),
+            default => false,
+        };
     }
 
     private function needsRaw(array $ast): bool
@@ -708,11 +723,11 @@ final class TemplateConverter
         $flags = array_map(static fn ($a) => $a[1][1] ?? null, $x->attributes());
         if ($ast[0] === 'inc') { // {$i++}
             [, $var, $op, $prefix] = $ast;
-            $set = ['c', '{% set ' . $this->wname($var) . ' = ' . $this->vname($var) . " $op 1 %}", 'stmt', false];
+            $set = ['c', '{% set ' . $this->wname($var) . ' = ' . $this->vname($var) . " $op 1 %}", 'stmt', !$prefix];
             $this->assigned($var);
             $prefix && $this->add($set);
             $this->out(['var', $var]);
-            $prefix || $this->add($set);
+            $prefix || $this->add($set); // Smarty keeps the newline after the output
 
             return;
         }
@@ -1019,7 +1034,7 @@ final class TemplateConverter
                 $opts[] = [$k, $a[$k]];
             }
         }
-        $this->openLoop('section', ['item' => $var, 'name' => $name, 'src' => $src, 'array' => false, 'step' => $a['step'] ?? ['num', '1']], function (Frame $f) use ($var, $src, $opts, $loop) {
+        $this->openLoop('section', ['item' => $var, 'name' => $name, 'src' => $src, 'loop' => $loop, 'array' => false, 'step' => $a['step'] ?? ['num', '1']], function (Frame $f) use ($var, $src, $opts, $loop) {
             $f->x['src'] = $list = match (true) {
                 $opts !== [] => "smarty_section($src, " . $this->hash($opts) . ')',
                 $f->x['array'] => $this->p($loop, self::PRIMARY) . '|keys',
@@ -1031,6 +1046,16 @@ final class TemplateConverter
         });
     }
 
+    /** $smarty.section.foo.loop: the number of items, start/step/max don't matter */
+    private function sectionLoop(array $x): array
+    {
+        return match (true) {
+            $x['loop'][0] === 'num' => [(string)max(0, (int)$x['loop'][1]), self::PRIMARY],
+            $x['array'] => [$this->p($x['loop'], self::PRIMARY) . '|length', self::PRIMARY],
+            default => ['smarty_section(' . $this->c($x['loop']) . ')|length', self::PRIMARY],
+        };
+    }
+
     private function closeLoop(Frame $f): void
     {
         array_pop($this->loops);
@@ -1038,6 +1063,7 @@ final class TemplateConverter
         $x = $f->x;
         foreach (array_filter([$x['name'], $x['item']]) as $n) {
             $this->closedLoops[$x['kind'] === 'section' ? 'section' : 'foreach'][$n] = $x['src'];
+            $x['kind'] === 'section' && $this->closedLoops['sectionLoop'][$n] = $this->sectionLoop($x);
         }
 
         $here = [$this->top(), count($this->top()->items), $f];
@@ -1164,7 +1190,7 @@ final class TemplateConverter
                     case 'index': return [$f->x['item'], self::PRIMARY];
                     case 'index_prev': return $this->e(['bin', '-', ['raw', $f->x['item'], self::PRIMARY], $step]);
                     case 'index_next': return $this->e(['bin', '+', ['raw', $f->x['item'], self::PRIMARY], $step]);
-                    case 'loop': return [$f->x['src'] . '|length', self::PRIMARY];
+                    case 'loop': return $this->sectionLoop($f->x);
                 }
             } elseif ($prop === 'key') {
                 $f->x['key'] ??= $name . '_key';
@@ -1190,6 +1216,9 @@ final class TemplateConverter
             if ($isSection && $prop === 'index' && str_starts_with($src, 'smarty_section(') && str_contains($src, ', {')) {
                 throw new ConvertError("loop property \"$prop\" of \"$name\" is not available after the loop");
             }
+            if ($isSection && $prop === 'loop') {
+                return $this->closedLoops['sectionLoop'][$name];
+            }
             switch ($prop) {
                 case 'total': case 'rownum': return ["$src|length", self::PRIMARY];
                 case 'iteration': return $isSection ? ["$src|length + 1", self::ADD] : ["$src|length", self::PRIMARY];
@@ -1200,11 +1229,8 @@ final class TemplateConverter
             throw new ConvertError("loop property \"$prop\" of \"$name\" is not available after the loop");
         }
         $map = ['index' => 'index0', 'iteration' => 'index', 'rownum' => 'index', 'total' => 'length', 'first' => 'first', 'last' => 'last'];
-        if (!isset($map[$prop])) {
-            throw new ConvertError("loop \"$name\" not found");
-        }
         $me = preg_quote(basename($this->file), '~');
-        if (!$this->project->isReadElsewhere('^(?=.*\binclude\b[^\n]*(?:' . $me . '|=\s*"?`?\$)).*\b(?:name|item)\s*=\s*["\']?' . $name . '\b|^(?=.*\binclude\b[^\n]*(?:' . $me . '|=\s*"?`?\$)).*\bas\s+(?:\$\w+\s*=>\s*)?\$' . $name . '\b', $this->file)) {
+        if (!isset($map[$prop]) || !$this->project->isReadElsewhere('^(?=.*\binclude\b[^\n]*(?:' . $me . '|=\s*"?`?\$)).*\b(?:name|item)\s*=\s*["\']?' . $name . '\b|^(?=.*\binclude\b[^\n]*(?:' . $me . '|=\s*"?`?\$)).*\bas\s+(?:\$\w+\s*=>\s*)?\$' . $name . '\b', $this->file)) {
             $this->report('warn', "there is no loop \"$name\", Smarty prints nothing for its property \"$prop\"");
 
             return ['null', self::PRIMARY];
@@ -1400,19 +1426,20 @@ final class TemplateConverter
         }
     }
 
-    private function includeCode(string $template, array $vars, ?string $assign, bool $isFunction = false): void
+    private function includeCode(string $template, array|string $vars, ?string $assign, bool $isFunction = false): void
     {
+        $vars = is_array($vars) ? ($vars ? $this->hash($vars) : '') : $vars;
         if ($isFunction && $assign === null) { // the function keeps a newline after the tag, exactly like Smarty
-            $this->add(['c', "{{ include($template" . ($vars ? ', ' . $this->hash($vars) : '') . ') }}', 'out', false]);
+            $this->add(['c', "{{ include($template" . ($vars !== '' ? ", $vars" : '') . ') }}', 'out', false]);
 
             return;
         }
-        $code = "include $template" . ($vars ? ' with ' . $this->hash($vars) : '');
+        $code = "include $template" . ($vars !== '' ? " with $vars" : '');
         if ($assign !== null) {
-            $this->stmt('set ' . $this->wname($assign) . " %}{% $code %}{% endset");
+            $this->add(['c', '{% set ' . $this->wname($assign) . " %}{% $code %}{% endset %}", 'stmt', $isFunction]);
             $this->assigned($assign);
             $this->notArray[$assign] = true;
-            $this->needsString($assign) && $this->stmt('set ' . $this->wname($assign) . ' = ' . $this->vname($assign) . " ~ ''");
+            $this->needsString($assign) && $this->add(['c', '{% set ' . $this->wname($assign) . ' = ' . $this->vname($assign) . " ~ '' %}", 'stmt', $isFunction]);
         } else {
             $this->add(['c', "{% $code %}", 'out', false]);
         }
@@ -1592,8 +1619,20 @@ final class TemplateConverter
         $attrs = array_values(array_filter($attrs, static fn ($p) => $p[0] !== 'name' && $p[0] !== null));
         $name = $this->literal($ast);
         if ($name === null) {
-            $this->report('warn', 'dynamic {call}: default values of the {function} are not passed');
-            $this->includeCode($this->c(['dq', ['_functions/', $ast, $this->project->ext]]), $attrs, null, true);
+            $attrs = array_values(array_filter($attrs, static fn ($p) => $p[0] !== 'assign'));
+            $assign = isset($a['assign']) ? $this->varName($a['assign'], 'assign=') : null;
+            $defaults = [];
+            foreach (array_keys($this->project->functions) as $fn) {
+                $defaults[] = [$fn, $this->project->functionFor($fn, $this->file)['defaults']];
+            }
+            $defaults = array_filter($defaults, static fn ($d) => $d[1] !== []);
+            $vars = $attrs ? $this->hash($attrs) : '';
+            if (count($defaults) > 5) {
+                $this->report('warn', 'dynamic {call}: default values of the {function} are not passed');
+            } elseif ($defaults) { // include("_functions/#{name}.twig", {a: {level: 0}, b: {x: 1}}[name] ?? {})
+                $vars = '({' . implode(', ', array_map(fn ($d) => $this->key($d[0]) . ': ' . $this->hash(array_map(null, array_map('strval', array_keys($d[1])), array_values($d[1]))), $defaults)) . '}[' . $this->c($ast) . '] ?? {})' . ($attrs ? "|merge($vars)" : '');
+            }
+            $this->includeCode($this->c(['dq', ['_functions/', $ast, $this->project->ext]]), $vars, $assign, true);
         } else {
             isset($this->project->functions[$name]) || throw new ConvertError("unknown template function \"$name\"");
             $this->callTemplateFunction($name, $attrs);
@@ -1671,19 +1710,22 @@ final class TemplateConverter
         $a = $this->named($x->attributes());
         if (($a['var'] ?? $a[0] ?? ['?'])[0] === 'str') {
             $this->inlineString(($a['var'] ?? $a[0])[1], [], isset($a['assign']) ? $this->varName($a['assign'], 'assign=') : null);
+            $this->eatsNewline = !isset($a['assign']);
 
             return;
         }
-        $code = 'include(template_from_string(' . $this->c($a['var'] ?? $a[0] ?? throw new ConvertError('{eval} without "var"')) . '))';
         $this->report('warn', '{eval}: the evaluated content has to be Twig code now');
-        isset($a['assign']) ? $this->assign(['var', $this->varName($a['assign'], 'assign=')], ['raw', $code, self::PRIMARY]) : $this->out(['raw', $code, self::PRIMARY]);
+        $code = 'template_from_string(' . $this->c($a['var'] ?? $a[0] ?? throw new ConvertError('{eval} without "var"')) . ')';
+        isset($a['assign']) ? $this->assign(['var', $this->varName($a['assign'], 'assign=')], ['raw', "include($code)", self::PRIMARY]) : $this->add(['c', "{% include $code %}", 'out', false]);
     }
 
     private function tagInsert(SmartyExpr $x): void
     {
         $attrs = $x->attributes();
-        $name = $this->named($attrs)['name'] ?? throw new ConvertError('{insert} without "name"');
-        $this->out(['raw', 'smarty_insert(' . $this->c($name) . ', ' . $this->hash(array_filter($attrs, static fn ($a) => $a[0] !== 'name')) . ')', self::PRIMARY]);
+        $name = $this->named($attrs, ['name'])['name'] ?? throw new ConvertError('{insert} without "name"');
+        $code = ['raw', 'smarty_insert(' . $this->c($name) . ', ' . $this->hash(array_filter($attrs, static fn ($a) => !in_array($a[0], ['name', 'assign', null], true))) . ')', self::PRIMARY];
+        $assign = $this->named($attrs)['assign'] ?? null;
+        $assign === null ? $this->out($code) : $this->assign(['var', $this->varName($assign, 'assign=')], $code);
     }
 
     private function tagIncludePhp(SmartyExpr $x): void
@@ -1816,6 +1858,11 @@ final class TemplateConverter
             $this->close('strip');
             $this->close($tag);
             $this->tagStrip(new SmartyExpr('', $this->scan));
+
+            return;
+        }
+        if ($tag === 'strip' && count($this->stack) === 1) {
+            $this->report('warn', 'removed {/strip}, there is no {strip} in front of it (Smarty ignores it, too)');
 
             return;
         }
@@ -2508,6 +2555,9 @@ final class TemplateConverter
                 case 'is_null':
                     return [$this->orNull($a[0]) . ' is null', self::CMP];
                 case 'count': case 'sizeof': case 'strlen': case 'mb_strlen':
+                    if ($n > 1 && !in_array($this->literal($a[1]), ['0', 'false'], true)) { // COUNT_RECURSIVE
+                        break;
+                    }
                     return $this->filter($a[0], 'length');
                 case 'in_array':
                     return $n >= 2 ? [$this->p($a[0], self::ADD) . ' in ' . $this->p($a[1], self::ADD), self::CMP] : throw new ConvertError('in_array() needs 2 arguments');
@@ -2655,7 +2705,7 @@ final class TemplateConverter
             case 'cat':
                 return [implode(' ~ ', array_map(fn ($x) => $this->p($x, self::PRIMARY), array_merge([$base], $args))), self::CONCAT];
             case 'count': case 'sizeof': case 'strlen':
-                return $this->filter($base, 'length');
+                return $args && !in_array($this->literal($args[0]), ['0', 'false'], true) ? $this->func('count', [$base, ...$args]) : $this->filter($base, 'length');
             case 'capitalize':
                 return $this->filter($base, 'smarty_capitalize', $args);
             case 'date_format':

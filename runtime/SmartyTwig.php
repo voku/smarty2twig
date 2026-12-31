@@ -1334,7 +1334,12 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     {
         $file = (string)($p['file'] ?? '');
         if (!isset($p['width'], $p['height'])) {
-            $size = @getimagesize($file !== '' && $file[0] === '/' ? ($p['basedir'] ?? $_SERVER['DOCUMENT_ROOT'] ?? '') . $file : $file) ?: ['', ''];
+            $size = @getimagesize($path = ($file[0] ?? '') === '/' ? ($p['basedir'] ?? $_SERVER['DOCUMENT_ROOT'] ?? '') . $file : $file);
+            if (!$size) { // Smarty prints nothing, too
+                trigger_error("html_image: unable to read '$path'");
+
+                return '';
+            }
             $p += ['width' => $size[0], 'height' => $size[1]];
         }
         $link = $p['link'] ?? $p['href'] ?? null;
@@ -1362,8 +1367,8 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         $order = ($p['hdir'] ?? 'right') === 'right' ? range(0, $n - 1) : range($n - 1, 0);
         if ($heads) {
             $html .= "<thead><tr>\n";
-            foreach ($order as $c) {
-                $html .= '<th' . $attr($p['th_attr'] ?? '', $c) . '>' . $heads[$c] . "</th>\n";
+            foreach ($order as $i => $c) {
+                $html .= '<th' . $attr($p['th_attr'] ?? '', $i) . '>' . $heads[$c] . "</th>\n";
             }
             $html .= "</tr></thead>\n";
         }
@@ -1371,9 +1376,9 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         for ($r = 0; $r < $rows; ++$r) {
             $html .= '<tr' . $attr($p['tr_attr'] ?? '', $r) . ">\n";
             $row = ($p['vdir'] ?? 'down') === 'down' ? $r : $rows - 1 - $r;
-            foreach ($order as $c) {
+            foreach ($order as $i => $c) {
                 $x = ($p['inner'] ?? 'cols') === 'rows' ? $c * $rows + $row : $row * $n + $c;
-                $html .= '<td' . $attr($p['td_attr'] ?? '', $c) . '>' . ($x < count($loop) ? $loop[$x] ?? '' : $p['trailpad'] ?? '&nbsp;') . "</td>\n";
+                $html .= '<td' . $attr($p['td_attr'] ?? '', $i) . '>' . ($x < count($loop) ? $loop[$x] ?? '' : $p['trailpad'] ?? '&nbsp;') . "</td>\n";
             }
             $html .= "</tr>\n";
         }

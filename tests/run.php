@@ -106,6 +106,15 @@ $suiteSetup = static fn (array $settings) => static function ($s) use ($settings
     }
 };
 
+// {counter} and {cycle} keep their state in static variables, but every case has to start from scratch
+$state = [];
+mkdir("$tmp/plugins", 0777, true);
+foreach (['counter', 'cycle'] as $name) {
+    $code = file_get_contents(__DIR__ . "/../vendor/smarty/smarty/libs/plugins/function.$name.php");
+    file_put_contents("$tmp/plugins/function.$name.php", preg_replace('~\bstatic (\$\w+)[^;]*;~', "$1 = &\$GLOBALS['state']['$name'];", $code, 1, $n));
+    $n === 1 || exit("function.$name.php has changed\n");
+}
+
 $_GET['foo'] = 'GET';
 $_COOKIE['foo'] = 'COOKIE';
 $fail = $count = 0;
@@ -163,11 +172,13 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
     mkdir("$dir/c");
     mkdir("$dir/twig");
     $twigCode = '';
-    Smarty::$global_tpl_vars = [];
-    (new ReflectionProperty(SmartyTwigExtension::class, 'exports'))->setValue(null, []);
+    Smarty::$global_tpl_vars = $state = [];
+    foreach (['exports', 'cycles', 'counters'] as $property) {
+        (new ReflectionProperty(SmartyTwigExtension::class, $property))->setValue(null, []);
+    }
     try {
         $s = new Smarty();
-        $s->setTemplateDir("$dir/t")->setCompileDir("$dir/c")->setConfigDir($dir);
+        $s->setPluginsDir(["$tmp/plugins", SMARTY_PLUGINS_DIR])->setTemplateDir("$dir/t")->setCompileDir("$dir/c")->setConfigDir($dir);
         $s->setEscapeHtml($mode === 'html');
         if (isset($settings['left'])) {
             $s->setLeftDelimiter($settings['left']);
@@ -197,9 +208,13 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
         $actual = 'TWIG: ' . get_class($e) . ' ' . $e->getMessage() . ' in ' . basename($e->getFile()) . ':' . $e->getLine();
     }
     $errors = array_filter($p->messages, static fn ($m) => $m['level'] === 'error');
-    $ok = isset($settings['report']) // can't be converted: that has to be in the report
-        ? (bool)array_filter($p->messages, static fn ($m) => $m['level'] !== 'info' && str_contains($m['message'], $settings['report']))
-        : $expected === $actual && !$errors && !str_starts_with($expected, 'SMARTY: ');
+    $ok = match (true) {
+        // can't be converted: that has to be in the report
+        isset($settings['report']) => (bool)array_filter($p->messages, static fn ($m) => $m['level'] !== 'info' && str_contains($m['message'], $settings['report'])),
+        // known difference, see README.md: this is what Twig prints
+        isset($settings['twig']) => $expected !== $actual && $actual === $settings['twig'] && !$errors,
+        default => $expected === $actual && !$errors && !str_starts_with($expected, 'SMARTY: '),
+    };
     $fail += $ok ? 0 : 1;
     if (!$ok || $verbose) {
         echo $ok ? 'ok   ' : 'FAIL ', "#$i  $case\n  twig:     $twigCode\n  expected: ", json_encode($expected, 320), "\n  actual:   ", json_encode($actual, 320), "\n";

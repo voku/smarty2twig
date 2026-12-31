@@ -23,6 +23,7 @@ class SuiteClass
 class SuiteObject extends SuiteClass
 {
     public $hello = 'hello_world';
+    public $obData = ['ob1' => 'test1', 'ob2' => ['value' => 'test2']];
     public $isNull;
     public $isSet = 1;
     public $arr = ['isNull' => null, 'isSet' => 1];
@@ -89,6 +90,17 @@ function strayReturnFalse()
     return false;
 }
 
+function insert_testInsert($params, $smarty)
+{
+    $s = '';
+    foreach ($params as $k => $v) {
+        $s .= "[$k: $v] ";
+    }
+    $smarty->assign('insertResult', $s);
+
+    return $s;
+}
+
 function suite_plugins($smarty): void
 {
     $smarty->registerPlugin('function', 'getparams', static fn ($params, $template) => json_encode($params));
@@ -110,6 +122,17 @@ function suite_plugins($smarty): void
         $repeat = $loop < 5;
 
         return $content === null ? null : $loop;
+    });
+    $smarty->registerPlugin('block', 'testRepeat', static function ($params, $content, $template, &$repeat) {
+        static $i = 0;
+        if ($content === null) {
+            $repeat = !($params['hide'] ?? false);
+
+            return '';
+        }
+        $repeat = ++$i % 3 !== 0;
+
+        return "[$content]";
     });
     $smarty->registerClass('registeredclass', 'SuiteClass');
     $smarty->registerObject('objecttest', new SuiteObject(), [], true, ['myblock']);
