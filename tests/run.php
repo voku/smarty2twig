@@ -113,6 +113,8 @@ $suiteSetup = static fn (array $settings) => static function ($s) use ($settings
     }
 };
 
+$fetch = static fn ($s, array $settings): string => implode('|', array_map($s->fetch(...), ['case.tpl', ...$settings['then'] ?? []]));
+
 // {counter} and {cycle} keep their state in static variables, but every case has to start from scratch
 $state = [];
 mkdir("$tmp/plugins", 0777, true);
@@ -194,7 +196,7 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
         }
         $s->setAutoLiteral($settings['auto_literal'] ?? true);
         $setup($s);
-        $expected = $settings['smarty5'] ?? $s->fetch('case.tpl'); // only Smarty 5 knows this syntax, that's its output
+        $expected = $settings['smarty5'] ?? $fetch($s, $settings); // only Smarty 5 knows this syntax, that's its output
     } catch (Throwable $e) {
         $expected = 'SMARTY: ' . $e->getMessage();
     }
@@ -211,7 +213,7 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
         $s->setTemplateDir("$dir/twig")->setCompileDir("$dir/c")->setCacheDir("$dir/cache")->setConfigDir($dir);
         $s->escape_html = $mode !== 'off';
         $setup($s);
-        $actual = $s->fetch('case.tpl');
+        $actual = $fetch($s, $settings);
     } catch (Throwable $e) {
         $actual = 'TWIG: ' . get_class($e) . ' ' . $e->getMessage() . ' in ' . basename($e->getFile()) . ':' . $e->getLine();
     }

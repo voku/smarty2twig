@@ -91,6 +91,7 @@ class SmartyTwig
 
     private static array $globals = [];
     private static ?self $last = null;
+    private static ?self $running = null;
 
     // Smarty 2 style config through properties is still very common
     public $template_dir = './templates';
@@ -117,6 +118,8 @@ class SmartyTwig
 
     /** @internal */ public array $registered = [];
     /** @internal */ public array $configVars = [];
+    /** while a template is running: the config variables without the ones which are local in a template */
+    private ?ArrayObject $globalConfig = null;
     private ?Environment $twig = null;
     private string $twigKey = '';
 
@@ -234,10 +237,21 @@ class SmartyTwig
             }
         }
         $name = $template ?? $this->template_resource ?? throw new SmartyTwigException('No template given.');
-        self::$last = $this->smarty;
-        $html = $this->getTwig()->render((string)$name, $this->allVars());
-        foreach ($this->smarty->registered['output'] ?? [] as $filter) {
-            $html = $filter($html, $this);
+        $smarty = $this->smarty;
+        [$running, self::$running] = [self::$running, $smarty];
+        $config = SmartyTwigExtension::savedConfig($smarty, true); // {config_load} is local, also if there is an exception
+        $isOutermost = $smarty->globalConfig === null;
+        $smarty->globalConfig ??= $config;
+        $smarty->configVars = $this === $smarty ? $smarty->globalConfig->getArrayCopy() : array_replace($smarty->configVars, $this->configVars);
+        try {
+            $html = $this->getTwig()->render((string)$name, $this->allVars());
+            foreach ($smarty->registered['output'] ?? [] as $filter) {
+                $html = $filter($html, $this);
+            }
+        } finally {
+            SmartyTwigExtension::restoreConfig($smarty, $config);
+            $smarty->globalConfig = $isOutermost ? null : $smarty->globalConfig;
+            [self::$last, self::$running] = [$running ?? $smarty, $running];
         }
 
         return $html;
@@ -346,7 +360,7 @@ class SmartyTwig
     /** @internal finds the callback of a registered or file based Smarty plugin */
     public static function plugin(string $type, string $name): ?callable
     {
-        $cb = self::$last->smarty->registered[$type][$name] ?? null;
+        $cb = self::last()->smarty->registered[$type][$name] ?? null;
         if ($cb !== null) {
             return is_string($cb) && !is_callable($cb) ? null : (is_callable($cb) ? $cb : null);
         }
@@ -360,7 +374,7 @@ class SmartyTwig
 
     private static function loadPluginFile(string $file): bool
     {
-        foreach (array_merge((array)(self::$last->smarty->plugins_dir ?? []), self::$defaultPluginDirs) as $dir) {
+        foreach (array_merge((array)(self::last()->smarty->plugins_dir ?? []), self::$defaultPluginDirs) as $dir) {
             if (is_file("$dir/$file")) {
                 include_once "$dir/$file";
 
@@ -374,8 +388,7 @@ class SmartyTwig
     /** @internal the object handed to Smarty plugins as $template / $smarty; writes end up in the Twig context */
     public static function pluginTemplate(array $context): self
     {
-        self::$last ??= new self();
-        $tpl = self::$last->createTemplate('');
+        $tpl = self::last()->createTemplate('');
         $tpl->tpl_vars = $context;
 
         return $tpl;
@@ -385,22 +398,36 @@ class SmartyTwig
 
     public function configLoad($file, $section = null)
     {
-        SmartyTwigExtension::addConfig(self::parseConfig($this->findConfig($file), $section), $this->smarty, $this !== $this->smarty);
+        $vars = self::parseConfig($this->findConfig($file), $section);
+        if ($this !== $this->smarty && $this->smarty->globalConfig === null) { // $smarty->createTemplate('foo.tpl')->configLoad('foo.conf')
+            $this->configVars = array_replace($this->configVars, $vars);
+        } else {
+            SmartyTwigExtension::addConfig($vars, $this->smarty, $this === $this->smarty ? 'global' : 'local');
+        }
 
         return $this;
     }
 
     public function getConfigVars($name = null)
     {
-        return $name === null ? $this->smarty->configVars : ($this->smarty->configVars[$name] ?? null);
+        $global = $this->smarty->globalConfig;
+        $vars = $this === $this->smarty && $global !== null ? $global->getArrayCopy() : array_replace($this->smarty->configVars, $this->configVars);
+
+        return $name === null ? $vars : ($vars[$name] ?? '');
     }
 
     public function clearConfig($name = null)
     {
-        if ($name === null) {
-            $this->smarty->configVars = [];
+        $clear = static fn (array $vars) => $name === null ? [] : array_diff_key($vars, [$name => true]);
+        $global = $this->smarty->globalConfig;
+        if ($global !== null && $this === $this->smarty) { // the running templates keep them
+            $global->exchangeArray($clear($global->getArrayCopy()));
+        } else {
+            $this->configVars = $clear($this->configVars);
         }
-        unset($this->smarty->configVars[$name]);
+        if ($global !== null && $this !== $this->smarty) { // only the ones of the template
+            $this->smarty->configVars = $clear($this->smarty->configVars) + $global->getArrayCopy();
+        }
 
         return $this;
     }
@@ -603,7 +630,7 @@ class SmartyTwig
     /** @internal */
     public static function last(): self
     {
-        return self::$last ??= new self();
+        return self::$running ?? self::$last ??= new self();
     }
 }
 
@@ -647,7 +674,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     /** @var array<string, array<string, mixed>> template => variables created inside of a loop, see assigned() */
     private static array $assigned = [];
     private static int $exportId = 0;
-    /** @var WeakMap<ArrayObject, true>|null config variables as they were before the running templates, see configSave() */
+    /** @var WeakMap<ArrayObject, array{SmartyTwig, bool}>|null config variables as they were before the running templates, see savedConfig() */
     private static ?WeakMap $savedConfigs = null;
     private static array $cycles = [];
     private static array $counters = [];
@@ -688,6 +715,8 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             new TwigFunction('smarty_instanceof', static fn ($o, $class) => $o instanceof $class),
             new TwigFunction('smarty_to_array', static fn ($v) => (array)$v),
             new TwigFunction('smarty_array_set', [self::class, 'arraySet']),
+            new TwigFunction('smarty_array_get', [self::class, 'arrayGet']),
+            new TwigFunction('smarty_inc', [self::class, 'inc'], ['needs_context' => true]),
             new TwigFunction('smarty_config_load', [self::class, 'configLoad']),
             new TwigFunction('smarty_config_save', [self::class, 'configSave'], ['needs_context' => true]),
             new TwigFunction('smarty_config_restore', [self::class, 'configRestore'], ['needs_context' => true]),
@@ -892,20 +921,38 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         $context['_smarty_import_start'] = self::$exportId;
     }
 
-    /** @param bool $isLocal the variables must not be visible for the template which includes this one, see configSave() */
-    public static function configLoad($file, $section = null, bool $isLocal = false): void
+    /** @param string $scope local: only in this template, parent: also in the ones which include it, global: also in the next fetch() */
+    public static function configLoad($file, $section = null, string $scope = 'local'): void
     {
         $smarty = SmartyTwig::last();
-        self::addConfig(SmartyTwig::parseConfig($smarty->findConfig($file), $section), $smarty->smarty, $isLocal);
+        self::addConfig(SmartyTwig::parseConfig($smarty->findConfig($file), $section), $smarty->smarty, $scope);
     }
 
     /** @internal {config_load}, and plugins: $smarty->configLoad() is global, $template->configLoad() is local */
-    public static function addConfig(array $vars, SmartyTwig $smarty, bool $isLocal): void
+    public static function addConfig(array $vars, SmartyTwig $smarty, string $scope): void
     {
         $smarty->configVars = array_replace($smarty->configVars, $vars);
-        foreach ($isLocal ? [] : self::$savedConfigs ?? [] as $saved => $_) {
-            $saved->exchangeArray($vars + $saved->getArrayCopy());
+        foreach (self::$savedConfigs ?? [] as $saved => [$owner, $isFetch]) {
+            if ($owner === $smarty && ($scope === 'global' || ($scope === 'parent' && !$isFetch))) {
+                $saved->exchangeArray($vars + $saved->getArrayCopy());
+            }
         }
+    }
+
+    /** @internal the current config variables, for restoreConfig(); they get the ones with a larger scope, too */
+    public static function savedConfig(SmartyTwig $smarty, bool $isFetch = false): ArrayObject
+    {
+        self::$savedConfigs ??= new WeakMap();
+        self::$savedConfigs[$saved = new ArrayObject($smarty->configVars)] = [$smarty, $isFetch];
+
+        return $saved;
+    }
+
+    /** @internal */
+    public static function restoreConfig(SmartyTwig $smarty, ArrayObject $saved): void
+    {
+        $smarty->configVars = $saved->getArrayCopy();
+        unset(self::$savedConfigs[$saved]);
     }
 
     /**
@@ -914,16 +961,13 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
      */
     public static function configSave(array &$context): void
     {
-        self::$savedConfigs ??= new WeakMap();
-        self::$savedConfigs[$context['_smarty_config'][] = new ArrayObject(SmartyTwig::last()->smarty->configVars)] = true;
+        $context['_smarty_config'][] = self::savedConfig(SmartyTwig::last()->smarty);
     }
 
     /** ... and the last line, or behind the {% include %} */
     public static function configRestore(array &$context): void
     {
-        $saved = array_pop($context['_smarty_config']);
-        SmartyTwig::last()->smarty->configVars = $saved->getArrayCopy();
-        unset(self::$savedConfigs[$saved]);
+        self::restoreConfig(SmartyTwig::last()->smarty, array_pop($context['_smarty_config']));
         if (!$context['_smarty_config']) {
             unset($context['_smarty_config']);
         }
@@ -939,6 +983,27 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         }
         $context = (self::$blockVars[$block] ?? []) + $context;
         unset(self::$blockVars[$block]);
+    }
+
+    /** {if $a && $i++}: $i++ (or $i--), but only if Twig gets there */
+    public static function inc(array &$context, string $name, int $by = 1)
+    {
+        $old = $context[$name] ?? null;
+        $old = $new = $old instanceof Markup ? (string)$old : $old;
+        $by > 0 ? ++$new : --$new;
+        $context[$name] = $new;
+
+        return $old;
+    }
+
+    /** {if $a && isset($array[$i++])} */
+    public static function arrayGet($array, array $path)
+    {
+        foreach ($path as $key) {
+            $array = is_array($array) || $array instanceof ArrayAccess ? $array[$key] ?? null : (is_object($array) ? $array->$key ?? null : null);
+        }
+
+        return $array;
     }
 
     public static function arraySet($array, array $path, $value)

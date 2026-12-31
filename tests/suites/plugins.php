@@ -114,6 +114,16 @@ function suite_plugins($smarty): void
     $smarty->registerPlugin('modifier', 'testmodifier', static fn ($x) => "mymodifier $x");
     $smarty->registerPlugin('block', 'noop', static fn ($params, $content, $template, &$repeat) => $content);
     $smarty->registerPlugin('block', 'nooutput', static fn ($params, $content, $template, &$repeat) => null);
+    $smarty->registerPlugin('function', 'api', static function ($params, $template) { // {api on=smarty do=fetch with="foo.tpl"}
+        $on = $params['on'] === 'smarty' ? $template->smarty : $template;
+        try {
+            $result = $on->{$params['do']}($params['with'] ?? null);
+        } catch (Throwable) {
+            return 'exception';
+        }
+
+        return $params['do'] === 'clearConfig' ? '' : $result;
+    });
     $smarty->registerPlugin('function', 'apiload', static function ($params, $template) {
         ($params['on'] === 'smarty' ? $template->smarty : $template)->configLoad($params['file']);
 
