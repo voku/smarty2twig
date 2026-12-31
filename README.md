@@ -85,17 +85,24 @@ Convert with `--no-php --autoescape=raw --ext=.html.twig` and copy `runtime/Smar
 - `|escape:'javascript'` and `htmlall` use Twig's escaper: other characters, same meaning.
 - `|date_format` with a value that isn't a date: Smarty prints the current date, Twig throws an exception.
 - `|strlen` counts characters, not bytes; `{$string[0]}`, a character of a string, is empty in Twig.
-- `{block append}` / `{block prepend}` over several levels of `{extends}`: Twig replaces what Smarty would keep (warning).
+- `|count` of a string: Smarty prints 1, Twig the number of characters.
+- `|nl2br` with `$escape_html`: Smarty escapes the `<br />` as well, Twig prints line breaks.
+- `$smarty.section.foo.last` with `step=2`: Smarty 4 never sets it, Twig does.
+- `{include file=$foo}` of a template whose `{block}`s are overridden by another one: Twig prints the original blocks (warning).
+- `{/foo|upper}`, a modifier for a block plugin which repeats its content: Twig applies it once, to everything.
 - Whitespace can differ in rare cases, e.g. a `{strip}` which starts and ends in different blocks.
 - Magic `__get()` without `__isset()`: Twig treats the property as missing.
 
 ## Tests
 
 ```bash
-php tests/run.php    # snippets: real Smarty 4 vs. converted Twig (tests/cases.php, tests/dogfood.txt: bugs found in real projects)
+php tests/run.php    # snippets: real Smarty 4 vs. converted Twig
 php tests/e2e.php    # two demo projects: run, convert, run again, compare
 php tests/cli.php    # command line options
 ```
+
+The snippets are our own (`tests/cases.php`), bugs found in real projects (`tests/dogfood.txt`) and about 2700 more from the tests of
+Smarty itself, two JavaScript versions of Smarty, three other converters and a Smarty parser: [`tests/suites`](tests/suites/README.md).
 
 `verify.php` does the same with the templates of a whole project. `--show=20` shows more differences, `--autoescape=raw` and
 `--autoescape=html` check these modes, `--tpl-ext=.tpl.html` is for other file names. The data is made up, so some templates can't

@@ -1,5 +1,11 @@
 <?php
-/** php tests/run.php [filter] [-v] [1/4]   -  1/4: only the first quarter, to run them in parallel  -  compares the output of real Smarty with the output of the converted templates */
+/**
+ * Compares the output of real Smarty with the output of the converted templates.
+ *
+ * php tests/run.php [filter] [-v] [1/4]
+ *
+ * filter: a part of the template or #id, -v: show everything, 1/4: only the first quarter, to run them in parallel
+ */
 declare(strict_types=1);
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_WARNING & ~E_NOTICE & ~E_USER_WARNING & ~E_USER_NOTICE);
 ini_set('display_errors', 'stderr');

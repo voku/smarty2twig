@@ -76,7 +76,8 @@ can test the change, `verify.php` covers it, and the conversion can be repeated 
 | dynamic `{block name=$x}` or `{function name=$x}` | Fixed names with `{if}`, or a plain `{include}`. |
 | assigning to object properties | Do it in PHP before the template is rendered. |
 | `$smarty.current_dir` & other `$smarty.*` | Assign the value in PHP. |
-| pre, post & variable filters, `{setfilter}` | They have no effect anymore: apply the change to the templates. Output filters still work. |
+| pre, post & variable filters (`registerFilter()`) | They have no effect anymore: apply the change to the templates. Output filters still work. |
+| compiler plugins (`compiler.foo.php`, `registerPlugin('compiler', ...)`) | They return PHP code for Smarty's compiled templates: write a function or block plugin instead. |
 | own template resources (database) | Write the stored templates to files, convert them with `--no-php --templates=.`, store the result. Add a loader: `$smarty->getTwig()->setLoader(new ChainLoader([...]))`. |
 | `{eval}`, stored template snippets | Same: the content has to be Twig code from now on. |
 | security policy (`Smarty_Security`) | **Has no effect anymore.** Tell the user. If untrusted people edit templates, it needs Twig's sandbox. |
