@@ -1,8 +1,15 @@
 <?php
-/** php tests/run.php [filter] [-v]   -  compares the output of real Smarty with the output of the converted templates */
+/**
+ * Compares the output of real Smarty with the output of the converted templates.
+ *
+ * php tests/run.php [filter] [-v] [1/4]
+ *
+ * filter: a part of the template or #id, -v: show everything, 1/4: only the first quarter, to run them in parallel
+ */
 declare(strict_types=1);
-error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_WARNING & ~E_NOTICE);
+error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_WARNING & ~E_NOTICE & ~E_USER_WARNING & ~E_USER_NOTICE);
 ini_set('display_errors', 'stderr');
+ini_set('memory_limit', '1G'); // Smarty and Twig keep all templates in memory
 date_default_timezone_set('UTC');
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/../src/SmartyParser.php';
@@ -34,7 +41,8 @@ register_shutdown_function(static function () use ($tmp) {
     exec('rm -rf ' . escapeshellarg($tmp));
 });
 $verbose = in_array('-v', $argv, true);
-$filter = array_values(array_diff(array_slice($argv, 1), ['-v']))[0] ?? null;
+$part = array_values(preg_grep('~^\d+/\d+$~', $argv))[0] ?? null;
+$filter = array_values(array_diff(array_slice($argv, 1), ['-v', $part]))[0] ?? null;
 
 $aux = [
     'inc.tpl' => "<inc>{\$p|default:'-'}{\$q}{if \$r}R{/if}{\$a}\n{\$x = 99}</inc>\n",
@@ -54,7 +62,7 @@ $aux = [
 ];
 $conf = "title = \"The Title\"\nnum = 5\nflag = true\n# comment\nmulti = \"\"\"<a>\n b\"\"\"\n[Sec]\ninsec = 'in section'\n[Other]\ntitle = nope\n";
 
-$setup = static function ($s) use ($tmp, $filter): void {
+$demoSetup = static function ($s): void {
     $child = new Demo();
     $child->name = 'child';
     $o = new Demo();
@@ -95,45 +103,104 @@ $setup = static function ($s) use ($tmp, $filter): void {
     $s->registerObject('obj', new Demo());
 };
 
+$suitePlugins = (string)file_get_contents(__DIR__ . '/suites/plugins.php');
+require __DIR__ . '/suites/plugins.php';
+$suiteSetup = static fn (array $settings) => static function ($s) use ($settings): void {
+    suite_plugins($s);
+    $s->assign($settings['data']);
+    foreach ($s instanceof SmartyTwig ? ['js' => 'javascript', 'htmlall' => 'htmlall'] : [] as $name => $type) { // see Project::$exactEscape
+        $s->registerPlugin('modifier', "smarty_escape_$name", static fn ($v) => SmartyTwigExtension::escape($v, $type));
+    }
+};
+
+// {counter} and {cycle} keep their state in static variables, but every case has to start from scratch
+$state = [];
+mkdir("$tmp/plugins", 0777, true);
+foreach (['counter', 'cycle'] as $name) {
+    $code = file_get_contents(__DIR__ . "/../vendor/smarty/smarty/libs/plugins/function.$name.php");
+    file_put_contents("$tmp/plugins/function.$name.php", preg_replace('~\bstatic (\$\w+)[^;]*;~', "$1 = &\$GLOBALS['state']['$name'];", $code, 1, $n));
+    $n === 1 || throw new RuntimeException("function.$name.php has changed");
+}
+
 $_GET['foo'] = 'GET';
-$fail = 0;
-$cases = array_map(static fn ($case) => [$case, $aux, 'off'], require __DIR__ . '/cases.php');
-// found by converting real projects: separated by "---", ">>> name.tpl" starts another file, every case runs without $escape_html, with it and with "|raw" instead
-foreach (preg_split('~^---\n~m', file_get_contents(__DIR__ . '/dogfood.txt')) as $i => $case) {
+$_COOKIE['foo'] = 'COOKIE';
+$fail = $count = 0;
+$cases = array_map(static fn ($case) => [$case, $aux, 'off', []], require __DIR__ . '/cases.php');
+/** "template\n>>> other.tpl\ntemplate\n>>> data.json\n{}" */
+$parse = static function (string $case): array {
     $parts = preg_split('~\n>>> (\S+)\n~', rtrim($case, "\n"), -1, PREG_SPLIT_DELIM_CAPTURE);
-    $files = ['case.php' => $aux['case.php']];
+    $files = [];
     for ($j = 1; isset($parts[$j]); $j += 2) {
         $files[$parts[$j]] = $parts[$j + 1];
     }
+
+    return [$parts[0], $files];
+};
+// found by converting real projects: separated by "---", ">>> name.tpl" starts another file, every case runs without $escape_html, with it and with "|raw" instead
+foreach (preg_split('~^---\n~m', file_get_contents(__DIR__ . '/dogfood.txt')) as $i => $case) {
+    [$case, $files] = $parse($case);
     foreach (['off', 'html', 'raw'] as $mode) {
-        $cases["d$i-$mode"] = [$parts[0], $files, $mode];
+        $cases["d$i-$mode"] = [$case, ['case.php' => $aux['case.php']] + $files, $mode, []];
     }
 }
-foreach ($cases as $i => [$case, $files, $mode]) {
+// test suites of other projects, see suites/README.md: the same format + the variables, config files & settings of each case
+foreach (glob(__DIR__ . '/suites/*.txt') as $file) {
+    $blocks = preg_split('~^---\n~m', file_get_contents($file));
+    $defaults = $parse(array_shift($blocks))[1];
+    foreach ($blocks as $i => $case) {
+        [$case, $files] = $parse($case);
+        $files += $defaults + ['data.json' => '{}', 'settings.json' => '{}'];
+        $settings = json_decode($files['settings.json'], true, 512, JSON_THROW_ON_ERROR) + ['data' => json_decode($files['data.json'], true, 512, JSON_THROW_ON_ERROR)];
+        unset($files['data.json'], $files['settings.json']);
+        foreach ($settings['modes'] ?? ['off', 'html', 'raw'] as $mode) {
+            $assigned = implode('', array_map(static fn ($name) => "\n\$s->assign('$name', \$x);", array_keys($settings['data'])));
+            $cases[basename($file, '.txt') . '-' . ($i + 1) . "-$mode"] = [$case, ['case.php' => $suitePlugins . $assigned] + $files, $mode, $settings];
+        }
+    }
+}
+if ($part !== null) {
+    [$n, $of] = array_map('intval', explode('/', $part));
+    $n >= 1 && $n <= $of || throw new InvalidArgumentException("there is no part $part");
+    $k = 0;
+    $cases = array_filter($cases, static function () use (&$k, $n, $of) { return $k++ % $of === $n - 1; });
+}
+foreach ($cases as $i => [$case, $files, $mode, $settings]) {
     if ($filter !== null && !str_contains($case, $filter) && $filter !== "#$i") {
         continue;
     }
+    ++$count;
     $dir = "$tmp/$i";
+    $setup = $settings ? $suiteSetup($settings) : $demoSetup;
     foreach ($files + ['case.tpl' => $case] as $f => $c) {
-        is_dir(dirname("$dir/t/$f")) || mkdir(dirname("$dir/t/$f"), 0777, true);
-        file_put_contents("$dir/t/$f", $c);
+        $path = str_ends_with($f, '.conf') ? "$dir/$f" : "$dir/t/$f";
+        is_dir(dirname($path)) || mkdir(dirname($path), 0777, true);
+        file_put_contents($path, $c);
     }
-    file_put_contents("$dir/app.conf", $conf);
+    isset($files['app.conf']) || file_put_contents("$dir/app.conf", $conf);
     mkdir("$dir/c");
     mkdir("$dir/twig");
     $twigCode = '';
+    Smarty::$global_tpl_vars = $state = [];
+    foreach (['exports', 'cycles', 'counters'] as $property) {
+        (new ReflectionProperty(SmartyTwigExtension::class, $property))->setValue(null, []);
+    }
     try {
         $s = new Smarty();
-        $s->setTemplateDir("$dir/t")->setCompileDir("$dir/c")->setConfigDir($dir);
+        $s->setPluginsDir(["$tmp/plugins", SMARTY_PLUGINS_DIR])->setTemplateDir("$dir/t")->setCompileDir("$dir/c")->setCacheDir("$dir/cache")->setConfigDir($dir);
         $s->setEscapeHtml($mode === 'html');
+        if (isset($settings['left'])) {
+            $s->setLeftDelimiter($settings['left']);
+            $s->setRightDelimiter($settings['right']);
+        }
+        $s->setAutoLiteral($settings['auto_literal'] ?? true);
         $setup($s);
-        $expected = $s->fetch('case.tpl');
+        $expected = $settings['smarty5'] ?? $s->fetch('case.tpl'); // only Smarty 5 knows this syntax, that's its output
     } catch (Throwable $e) {
         $expected = 'SMARTY: ' . $e->getMessage();
     }
     try {
         $p = new Project("$dir/t");
-        $p->scan([], ['autoescape' => $mode]);
+        $p->scan([], ['autoescape' => $mode] + ($settings ? ['left' => $settings['left'] ?? '{', 'right' => $settings['right'] ?? '}', 'autoLiteral' => $settings['auto_literal'] ?? true, 'exactEscape' => true] : []));
         $p->convert();
         foreach ($p->output as $f => $c) {
             is_dir(dirname("$dir/twig/$f")) || mkdir(dirname("$dir/twig/$f"), 0777, true);
@@ -141,15 +208,21 @@ foreach ($cases as $i => [$case, $files, $mode]) {
         }
         $twigCode = $p->output['case.twig'];
         $s = new SmartyTwig();
-        $s->setTemplateDir("$dir/twig")->setCompileDir("$dir/c")->setConfigDir($dir);
+        $s->setTemplateDir("$dir/twig")->setCompileDir("$dir/c")->setCacheDir("$dir/cache")->setConfigDir($dir);
         $s->escape_html = $mode !== 'off';
         $setup($s);
         $actual = $s->fetch('case.tpl');
     } catch (Throwable $e) {
         $actual = 'TWIG: ' . get_class($e) . ' ' . $e->getMessage() . ' in ' . basename($e->getFile()) . ':' . $e->getLine();
     }
-    $messages = array_filter($p->messages, static fn ($m) => $m['level'] === 'error');
-    $ok = $expected === $actual && !$messages && !str_starts_with($expected, 'SMARTY: ');
+    $errors = array_filter($p->messages, static fn ($m) => $m['level'] === 'error');
+    $ok = match (true) {
+        // can't be converted: that has to be in the report
+        isset($settings['report']) => (bool)array_filter($p->messages, static fn ($m) => $m['level'] !== 'info' && str_contains($m['message'], $settings['report'])),
+        // known difference, see README.md: this is what Twig prints
+        isset($settings['twig']) => $expected !== $actual && $actual === $settings['twig'] && !$errors,
+        default => $expected === $actual && !$errors && !str_starts_with($expected, 'SMARTY: '),
+    };
     $fail += $ok ? 0 : 1;
     if (!$ok || $verbose) {
         echo $ok ? 'ok   ' : 'FAIL ', "#$i  $case\n  twig:     $twigCode\n  expected: ", json_encode($expected, 320), "\n  actual:   ", json_encode($actual, 320), "\n";
@@ -159,5 +232,5 @@ foreach ($cases as $i => [$case, $files, $mode]) {
         echo "\n";
     }
 }
-echo count($cases) - $fail, ' of ', count($cases), " cases have the same output\n";
+echo $count - $fail, " of $count cases have the same output\n";
 exit($fail ? 1 : 0);

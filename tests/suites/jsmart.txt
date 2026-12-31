@@ -1,0 +1,6275 @@
+# Adapted from the tests of two JavaScript implementations of Smarty, both MIT licensed, see README.md:
+# https://github.com/umakantp/jsmart (the first 212 cases) and https://github.com/miroshnikov/jsmart
+---
+Hello world
+---
+Hello {$name}, how are you?
+>>> data.json
+{"name":"world"}
+---
+Hello {$name}, how are you?
+---
+1. Hello {$user.name.first}, how are you?
+>>> data.json
+{"user":{"name":{"first":"Uma"}}}
+---
+2. Hello {$user['name']['first']}, how are you?
+>>> data.json
+{"user":{"name":{"first":"Uma"}}}
+---
+Testing {*comments yo *}, does it work?
+---
+Testing {* testing *}, does it {* multiple comments *}work?
+---
+{$foo = 'bar'} print foo {$foo}
+---
+{$foo="bar"} {$bar = "value of foo is '$foo'"} {$bar}
+---
+{$foo = "`$person.name.first` has `$person['favorite gadget']`"} {$foo}
+>>> data.json
+{"person":{"name":{"first":"Umakant"},"favorite gadget":"ipad"}}
+---
+{append var='arr' value='a'}Value of var arr is {$arr}.
+---
+{append 'name' 'John'}My name is {$name}.
+---
+{append var='name' value='Bob' index='first'}The first name is {$name.first}.
+---
+{append 'name' 'Bob' index='first'}The first name is {$name.first}.
+---
+{append var='arr' value='a'}{append var='arr' value='b'}Value of var is {$arr[1]}.
+---
+{assign var='name' value='Umakant'}My name is {$name}.
+---
+{assign 'human' 'girl'}You are a good {$human}.
+---
+{extends file='parent.tpl'}{block name="t"}New title{/block}
+>>> parent.tpl
+<b>wow {block name="t"}Default title{/block}</b>
+---
+{extends file='parent.tpl'}{block name="t" prepend}complete{/block}  see if it ignores this.. should be
+>>> parent.tpl
+<b>wow {block name="t"}title is {/block}</b>
+---
+{extends file='parent.tpl'}{block name="t" append}yo {/block}  see if it ignores this.. should be
+>>> parent.tpl
+<b>wow {block name="t"}is title{/block}</b>
+---
+ignore this {extends file='parent.tpl'}{block name="t" append}** {$smarty.block.parent} **{/block}  see if it ignores this.. should be
+>>> parent.tpl
+<b>wow {block name="t"} Default title {/block}</b>
+---
+{function name='simple'}function outputs this{/function}{call name='simple'}
+---
+{function name='withData'}yo, my name is {$myName}.{/function}{call 'withData' myName=$myName}
+>>> data.json
+{"myName":"Pallavi"}
+---
+{function name='menu' level=0}Current level is: {$level}\n{if $level == 0} {call name=menu level=2} {/if}{/function}{call name='menu'}
+---
+{capture name='simple'}captured it{/capture}{$smarty.capture.simple}
+---
+{capture 'withData'}yo, my name is {$myName}.{/capture}{$smarty.capture.withData}
+>>> data.json
+{"myName":"Pallavi"}
+---
+{capture name='simple' assign='simple'}captured it{/capture}{$simple}
+---
+{capture}captured it for default{/capture}{$smarty.capture.default}
+---
+{capture name="t2"}t2{capture name="t3"}t3 {/capture}{/capture}{$smarty.capture.t2} {$smarty.capture.t3}
+---
+{foreach $items as $item}{capture name="t1"}{$item} {/capture}{$smarty.capture.t1}{/foreach}
+>>> data.json
+{"items":[1,2,3]}
+---
+{config_load file='example.conf'}{#pageTitle#}
+>>> example.conf
+pageTitle = "Main Menu"
+bodyBgColor = #000000
+# test comment
+[Customer]
+pageTitle = "Customer Info"
+
+>>> data.json
+{}
+---
+{config_load 'example.conf' 'Customer'}{#pageTitle#}
+>>> example.conf
+pageTitle = "Main Menu"
+bodyBgColor = #000000
+# test comment
+[Customer]
+pageTitle = "Customer Info"
+
+>>> data.json
+{}
+---
+{for $foo=1 to 3}{$foo}{/for}
+---
+{for $foo=4 to $to max=3}{$foo}{/for}
+>>> data.json
+{"to":10}
+---
+{for $foo=$from to $to}{$foo}{forelse}no iteration{/for}
+>>> data.json
+{"from":10,"to":5}
+---
+{for $foo=1 to 4}{$foo}{for $bar=$foo to 10 max=2}{$bar}{/for}{/for}
+>>> data.json
+{"from":10,"to":5}
+---
+{foreach $people as $person}{$person}\n{/foreach}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $person}{$person@index} => {$person}\n{/foreach}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $key => $person}{$key} => {$person}\n{/foreach}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $person}{$person@key} => {$person}\n{/foreach}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $person}{$person@iteration} => {$person}\n{/foreach}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $person}{if $person@first}List of names =>{/if}{$person}:{/foreach}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $person}{$person}{if !$person@last}:{/if}{/foreach}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $person}{$person} is {$person@total - $person@index} from last\n{/foreach}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $person}{$person}:{/foreach}{if $person@show}it had data{/if}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{foreach $people as $person}{$person}:{/foreach}{if !$person@show}it had no data{/if}
+>>> data.json
+{"people":[]}
+---
+{foreach $people as $person}----------------\n{foreach $person as $prop => $val}{$prop}: {$val}\n{/foreach}----------------\n{/foreach}
+>>> data.json
+{"people":[{"name":"Uma","email":"test@test.com"},{"name":"Pallavi","email":"ptest@test.com"},{"name":"Kasturi","email":"ktest@test.com"}]}
+---
+{$data = [1,2,3,4,5]}{foreach $data as $value}{if $value == 3} {break} {/if}{$value}-{/foreach}
+---
+{$data = [1,2,3,4,5]}{foreach $data as $value}{if $value == 3} {continue} {/if}{$value}-{/foreach}
+---
+{foreach $data as $value}{$value}-{foreachelse}dont print{/foreach}
+>>> data.json
+{"data":[1,2,3,4,5]}
+---
+{foreach $data as $value}{$value}-{foreachelse}print this{/foreach}
+>>> data.json
+{"data":[]}
+---
+{foreach from=$data key="mykey" item="value"}{$mykey}-{$value}:{/foreach}
+>>> data.json
+{"data":[1,2,3,4,5]}
+---
+{function name=simple}it is a simple function{/function}{simple}
+---
+{function name=simple}it is a {$data} function{/function}{simple data="data"}
+---
+{function name=simple data="default"}it is a {$data} function{/function}{simple}{simple data="data"}
+---
+{function name='menu' level=0}current level is {$level}.{if $level === 0} {menu level=2} {/if}{/function}{menu}
+---
+{function simple}it is a {$data} function{/function}{simple data="data"}
+---
+parent:{include file="child.tpl"}
+>>> child.tpl
+child
+---
+parent{$p}:{include file="child2.tpl" p="po" t=$p}
+>>> child2.tpl
+child{$p}-{$t}
+>>> data.json
+{"p":"yo"}
+---
+parent:{include "child3.tpl"}
+>>> child3.tpl
+child
+---
+parent:{include "child3.tpl"}
+>>> child3.tpl
+new child
+---
+parent:{include "child3.tpl" nocache}
+>>> child3.tpl
+new child
+---
+main-{include file="rchild.tpl"}-main
+>>> rchild.tpl
+include1-{include file="rchild2.tpl"}-include1
+>>> rchild2.tpl
+deep-include
+---
+{ldelim}function{rdelim} prints left and right delimiters
+---
+{{ldelim}}function{{rdelim}} prints {test} left and right delimiters
+>>> settings.json
+{"left":"{{","right":"}}"}
+---
+{{{ldelim}}}function{{{rdelim}}} prints {test} left and right delimiters
+>>> settings.json
+{"left":"{{{","right":"}}}"}
+---
+{literal} <script> function x () { var y; } function c() {alert(1)}</script> {/literal}
+---
+{{literal}} <script> function x () { var y; }</script> {{/literal}}
+>>> settings.json
+{"left":"{{","right":"}}"}
+---
+{nocache} test {/nocache}
+---
+{section name=person loop=$people}{$people[person]}\n{/section}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{section name=person loop=$people}{$smarty.section.person.index} => {$people[person]}\n{/section}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{section name=fooNew start=10 loop=20 step=2}{$smarty.section.fooNew.index}\n{/section}
+---
+{section name=person loop=$people}{$people[person].name}\n{/section}
+>>> data.json
+{"people":[{"name":"Uma"},{"name":"Pallavi"},{"name":"Lokesh"}]}
+---
+{section name=customer loop=$custid}{$custid[customer]}-{$name[customer]}\n{/section}
+>>> data.json
+{"custid":[1,2,3],"name":["Uma","Pallavi","Lokesh"]}
+---
+{section name=person loop=$people}{$people[person].name}\n{sectionelse}no data{/section}
+>>> data.json
+{"people":[]}
+---
+{section name=person loop=$people}{$smarty.section.person.index}=>{$people[person]}:{$smarty.section.person.index_prev}=>{$smarty.section.person.index_next}\n{/section}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{section name=cu loop=$arr start=5 step=2}iteration={$smarty.section.cu.iteration}:index={$smarty.section.cu.index}:id={$arr[cu]}/{/section}
+>>> data.json
+{"arr":[200,201,202,203,204,205,206,207,208,209,210,211,212]}
+---
+{section name=person loop=$people}{if $smarty.section.person.first}List of names =>{/if}{$people[person]}:{/section}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{section name=person loop=$people}{$people[person]}{if !$smarty.section.person.last}:{/if}{/section}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{section name=person loop=$people}{$people[person]}\n{/section} Total: {$smarty.section.person.loop}.
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{section name=person loop=$people show=$toShow}{$people[person]}\n{sectionelse}yo\n{/section} {if $smarty.section.person.show}true{/if}
+>>> settings.json
+{"modes":["off"],"twig":"Uma\\nPallavi\\nLokesh\\n true"}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"],"toShow":true}
+---
+{section name=person loop=$people show=$toShow}{$people[person]}\n{sectionelse}yo\n{/section} {if !$smarty.section.person.show}true{/if}
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"],"toShow":false}
+---
+{section name=person loop=$people}{$people[person]}\n{/section} Total: {$smarty.section.person.total}.
+>>> data.json
+{"people":["Uma","Pallavi","Lokesh"]}
+---
+{section name=person loop=$ids}----------------\nid: {$ids[person]}\n{section name=name loop=$names[person]}{$names[person][name]}\n{/section}----------------\n{/section}
+>>> data.json
+{"ids":[1,2,3],"names":[["data1","data2"],["data3","data4"]]}
+---
+{setfilter upper} {$var1} {/setfilter}
+>>> data.json
+{"var1":"Hello World"}
+---
+{setfilter upper} {$var1} {setfilter lower} {$var2} {/setfilter} {$var3} {/setfilter}
+>>> data.json
+{"var1":"Hello World","var2":"Hello World","var3":"Hello World"}
+---
+{strip}all white spaces and
+new lines shall be removed.
+hope so{/strip}
+---
+{while $fooTest > 0}{$fooTest--}{/while}{$fooTest}
+>>> data.json
+{"fooTest":5}
+---
+{while $fooTest > 0}{$fooTest}{$fooTest--}{break}{/while}{$fooTest}
+>>> data.json
+{"fooTest":5}
+---
+{if $x}it works{/if}|{if $y}nope{else if false}once again nope{elseif $x}yo works{/if}|{if false}wont go here{elseif $y}yo works again{else}and it works{/if}|{if $x = 5}--{$x}--{/if}|{if $x = 0}blank{elseif $y = 6}--{$y}--{/if}
+>>> data.json
+{"x":true,"y":0}
+---
+{if $x}insideX-{if $y}insideY-{else}insideElseOfY-{if false}insideFalse-{else if true}insideTrue-{/if}{/if}{/if}
+>>> data.json
+{"x":true,"y":0}
+---
+{if 'what'}insideWhat-{if $z.a.b}insideY-{if 'makeItLarge' and $z['a']['b']}insideMakeit-{if 5 || ''}insideBlank-{if '1' or (1*5)}insideFinal-{/if}{else}insideElseOfBlank-{/if}{elseif 0}insideElseOfMakeit-{/if}{else}insideElseOfY-{if false}insideFalse-{else if true}insideTrue-{/if}{/if}{/if}
+>>> data.json
+{"x":false,"y":"yo","z":{"a":{"b":true}}}
+---
+{counter} and {counter} and {counter}
+---
+{counter name=t} and {counter name=t} and {counter name=t}
+---
+{counter start=0 skip=2} and {counter} and {counter}
+---
+{counter start=0 skip=2 direction="down"} and {counter} and {counter}
+---
+{counter start=10 print=false} {counter print=true}
+---
+{counter start=11 assign=test} {$test}
+---
+{section name=rows loop=$data}<div class="{cycle values="odd,even"}"> {$data[rows]} </div>{/section}
+>>> data.json
+{"data":[1,2,3]}
+---
+{section name=rows loop=$data}<div class="{cycle values="odd:even" delimiter=":"}"> {$data[rows]} </div>{/section}
+>>> data.json
+{"data":[1,2,3]}
+---
+{section name=rows loop=$data}{cycle values="odd,even" assign="cls"}<div class="{$cls}"> {$data[rows]} </div>{/section}
+>>> data.json
+{"data":[1,2,3]}
+---
+{section name=rows loop=$data}<div class="{cycle values="odd,even" advance=true}"> {$data[rows]} </div>{cycle values="odd,even" advance=false print=false}{/section}
+>>> data.json
+{"data":[1,2,3]}
+---
+{eval var="hello {$world}"}
+>>> data.json
+{"world":"man"}
+---
+{html_checkboxes name="id" values=$ids output=$names}
+>>> data.json
+{"ids":[1000,2000,3000],"names":["Arnavi","Tanishka","Swastika"]}
+---
+{html_checkboxes name="id" options=$list separator="<br>"}
+>>> data.json
+{"list":{"1000":"Arnavi","2000":"Tanishka","3000":"Swastika"}}
+---
+{html_checkboxes name="id" options=$list separator="<br>" selected=$selected labels=false}
+>>> data.json
+{"list":{"1000":"Arnavi","2000":"Tanishka","3000":"Swastika"},"selected":2000}
+---
+{html_image file="pumpkin.jpg"}
+---
+{html_image file=$file height="5" width="5" alt="test image"}
+>>> data.json
+{"file":"../test.png"}
+---
+{html_image file=$file height="5" width="5" alt="test image" href="http://umakantpatil.com"}
+>>> data.json
+{"file":"../test.png"}
+---
+{html_options name="id" values=$ids output=$names}
+>>> data.json
+{"ids":[1000,2000,3000],"names":["Arnavi","Tanishka","Swastika"]}
+---
+{html_options name="id" options=$list}
+>>> data.json
+{"list":{"1000":"Arnavi","2000":"Tanishka","3000":"Swastika"}}
+---
+{html_options name="id" options=$list selected=$selected}
+>>> data.json
+{"list":{"1000":"Arnavi","2000":"Tanishka","3000":"Swastika"},"selected":2000}
+---
+{html_options options=$list selected=$selected}
+>>> data.json
+{"list":{"1000":"Arnavi","2000":"Tanishka","3000":"Swastika"},"selected":[1000,2000]}
+---
+{html_radios name="id" values=$ids output=$names}
+>>> data.json
+{"ids":[1000,2000,3000],"names":["Arnavi","Tanishka","Swastika"]}
+---
+{html_radios name="id" options=$list separator="<br>"}
+>>> data.json
+{"list":{"1000":"Arnavi","2000":"Tanishka","3000":"Swastika"}}
+---
+{html_radios name="id" options=$list separator="<br>" selected=$selected labels=false}
+>>> data.json
+{"list":{"1000":"Arnavi","2000":"Tanishka","3000":"Swastika"},"selected":2000}
+---
+{mailto address="me@example.com"}
+---
+{mailto address="me@example.com" text="send me some mail"}
+---
+{mailto address="me@example.com" subject="Hello to you!"}
+---
+{mailto address="me@example.com" cc="you@example.com,they@example.com"}
+---
+{mailto address="me@example.com" extra='class="email"'}
+---
+{mailto address="me@example.com" encode="javascript_charcode"}
+---
+{math equation="x + y" x=5 y=10}
+---
+{math equation="x * y" x=$x y=$y}
+>>> data.json
+{"x":5,"y":10}
+---
+{math equation="(( x + y ) / z )" x=2 y=10 z=2}
+---
+{math equation="x + y" x=4.4444 y=5.0000 format="%.2f"}
+---
+{math equation="x + xx" xx=10 x=5}
+>>> data.json
+{"x":5,"y":10}
+---
+{math equation="ceil(4.9)"}
+---
+{textformat wrap=20} This is foo. This is foo. This is      foo. This is foo. This is foo.{/textformat}
+---
+hello-{strayNoArgs()}-world
+---
+hello-{pass($val)}-world
+>>> data.json
+{"val":true}
+---
+hello-{pass($val)}-world
+>>> data.json
+{"val":false}
+---
+{function 'sayHello' to=''}Hello {$to}!{/function}
+{sayHello to="whole World"}
+---
+{pass('World')} and {strayFunc('world', 1)}
+---
+{$words|capitalize}
+>>> data.json
+{"words":"next x-men film, x3, delayed."}
+---
+{$words|capitalize:true}
+>>> data.json
+{"words":"next x-men film, x3, delayed."}
+---
+{$words|cat: " world"}
+>>> data.json
+{"words":"Hello"}
+---
+{$words|count_characters}
+>>> data.json
+{"words":"Hello World with space  "}
+---
+{$words|count_characters:true}
+>>> data.json
+{"words":"Hello World with space  "}
+---
+{$words|count_paragraphs}
+>>> data.json
+{"words":"Hello World \nwhat"}
+---
+{$words|count_paragraphs}
+>>> data.json
+{"words":"Hello World\n\nwhat"}
+---
+{$words|count_sentences}
+>>> data.json
+{"words":"Hello World! And do you love it? If so tell us."}
+---
+{$words|count_sentences}
+>>> data.json
+{"words":"Hello World!\nempty sentence\nAnd do you love it?\nIf so tell us."}
+---
+{$data|count}
+>>> data.json
+{"data":[0,1,2]}
+---
+{$data|count}
+>>> data.json
+{"data":[]}
+---
+{$data|count}
+>>> data.json
+{"data":{"x":1,"y":2,"z":3}}
+---
+{$words|count_words}
+>>> data.json
+{"words":"Hello World! And do you love it? If so tell us."}
+---
+{$words|count_words}
+>>> data.json
+{"words":"Hello World!\nempty sentence\nAnd do you love it?\nIf so tell us."}
+---
+{$yesterday|date_format}
+>>> data.json
+{"yesterday":1473695667}
+---
+{$articleTitle|default:'no title'} {$myTitle|default:'no title'}
+>>> data.json
+{"articleTitle":"Dealers Will Hear Car Talk at Noon."}
+---
+{$articleTitle|escape}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"articleTitle":"'Stiff Opposition <b>Expected</b> to Casketless Funeral Plan'"}
+---
+{$articleTitle|escape:'html'}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"articleTitle":"'Stiff Opposition <b>Expected</b> to Casketless Funeral Plan'"}
+---
+{$articleTitle|escape:'htmlall'}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"articleTitle":"'Stiff Opposition <b>Expected</b> to Casketless Funeral Plan'"}
+---
+{$articleTitle|escape:'url'}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"articleTitle":"'Stiff Opposition Expected to Casketless Funeral Plan'"}
+---
+{$articleTitle|escape:'quotes'}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"articleTitle":"'Stiff Opposition <b>Expected</b> to Casketless Funeral Plan'"}
+---
+{'mail@example.com'|escape:'mail'}
+---
+{$articleTitle|from_charset}
+>>> data.json
+{"articleTitle":"Dealers Will Hear Car Talk at Noon."}
+---
+{$articleTitle|indent}
+>>> data.json
+{"articleTitle":"Dealers Will Hear Car Talk at Noon.\nYo works"}
+---
+{$articleTitle|indent:10}
+>>> data.json
+{"articleTitle":"Dealers Will Hear Car Talk at Noon.\nYo works"}
+---
+{$articleTitle|indent:2:'	'}
+>>> data.json
+{"articleTitle":"Dealers Will Hear Car Talk at Noon.\nYo works"}
+---
+{$words|lower}
+>>> data.json
+{"words":"Next X-Men Film, x3, Delayed."}
+---
+{$words|lower}
+>>> data.json
+{"words":"next x-men film, x3, delayed."}
+---
+{$words|nl2br}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"words":"Sun or rain expected\ntoday, dark tonight"}
+---
+{$articleTitle|regex_replace:"/(Infertility)/":"Intelligence"}
+>>> data.json
+{"articleTitle":"Infertility unlikely to be passed on, experts say."}
+---
+{$articleTitle|replace:"Infertility":"Intelligence"}
+>>> data.json
+{"articleTitle":"Infertility unlikely to be passed on, experts say."}
+---
+{$articleTitle|spacify}
+>>> data.json
+{"articleTitle":"It works hopefully"}
+---
+{$articleTitle|spacify:'^^'}
+>>> data.json
+{"articleTitle":"It works hopefully"}
+---
+{$number|string_format:'%.2f'}
+>>> data.json
+{"number":23.5787446}
+---
+{$number|string_format:'%d'}
+>>> data.json
+{"number":23.5787446}
+---
+{$text|strip}
+>>> data.json
+{"text":"Grandmother of\neight makes\t    hole in one."}
+---
+{$text|strip:"&nbsp;"}
+>>> data.json
+{"text":"Grandmother of\neight makes\t    hole in one."}
+---
+{$text|strip_tags}
+>>> data.json
+{"text":"Blind Woman Gets <font face=\"helvetica\">New Kidney</font> from Dad she Hasn't Seen in <b>years</b>."}
+---
+{$text|strip_tags:false}
+>>> data.json
+{"text":"Blind Woman Gets <font face=\"helvetica\">New Kidney</font> from Dad she Hasn't Seen in <b>years</b>."}
+---
+{$articleTitle|to_charset}
+>>> data.json
+{"articleTitle":"Dealers Will Hear Car Talk at Noon."}
+---
+{$text|truncate}
+>>> data.json
+{"text":"Two Sisters Reunite after Eighteen Years at Checkout Counter."}
+---
+{$text|truncate:30}
+>>> data.json
+{"text":"Two Sisters Reunite after Eighteen Years at Checkout Counter."}
+---
+{$text|truncate:30:""}
+>>> data.json
+{"text":"Two Sisters Reunite after Eighteen Years at Checkout Counter."}
+---
+{$text|truncate:30:"---"}
+>>> data.json
+{"text":"Two Sisters Reunite after Eighteen Years at Checkout Counter."}
+---
+{$text|truncate:30:"":true}
+>>> data.json
+{"text":"Two Sisters Reunite after Eighteen Years at Checkout Counter."}
+---
+{$text|truncate:30:"...":true}
+>>> data.json
+{"text":"Two Sisters Reunite after Eighteen Years at Checkout Counter."}
+---
+{$text|truncate:30:"..":true:true}
+>>> data.json
+{"text":"Two Sisters Reunite after Eighteen Years at Checkout Counter."}
+---
+{$text|unescape:"html"}
+>>> data.json
+{"text":"Germans use &quot;&Uuml;mlauts&quot; and pay in &euro;uro"}
+---
+{$text|unescape:"htmlall"}
+>>> data.json
+{"text":"Germans use &quot;&Uuml;mlauts&quot; and pay in &euro;uro"}
+---
+{$words|upper}
+>>> data.json
+{"words":"next x-men FilM, x3, delayed."}
+---
+{$words|upper}
+>>> data.json
+{"words":"NEXT X-MEN FILM, X3, DELAYED."}
+---
+{$words|wordwrap:30}
+>>> data.json
+{"words":"Blind woman gets new kidney from dad she hasn't seen in years."}
+---
+{$words|wordwrap:30:"<br />\n"}
+>>> data.json
+{"words":"Blind woman gets new kidney from dad she hasn't seen in years."}
+---
+{$words|wordwrap:26:"<br />\n":true}
+>>> data.json
+{"words":"Blind woman gets new kidney from dad she hasn't seen in years."}
+---
+{$person = [name=>[first=>'Pallavi'],age=>36]}{$person.name.last = 'Patil'}{$person['favorite gadget'] = 'iPad'}I am {$person.name.first} {$person.name.last} and I like my {$person['favorite gadget']}{$days = ['Sun','Mon','Tue']}{$days[] = 'Wed'}Today is {$days[3]}
+---
+{$a=0} {$b=1} {if !$a}print this{/if} {if !$b}dont print this{/if}
+---
+{$a=0} {if not $a}print{/if}
+---
+{$a=1} {$b=2} {$a*$b} {$c=10} {$b-$c}
+---
+{$a=10} {$b=3} {$a mod $b}
+---
+{$a=10} {$b=5} {$c=2} {$a+$b} {$b-$c}
+---
+{if 5 > 2}yes{/if} {if 600 gt 200}yo{/if} {if 3 > 5}no{/if}
+---
+{if 5 >= 2}yes{/if} {if 600 gte 200}yo{/if} {if 600 ge 200}yup{/if} {if 3 >= 5}no{/if}
+---
+{if 2 < 5}yes{/if} {if 200 lt 600}yo{/if} {if 5 < 3}no{/if}
+---
+{if 2 <= 5}yes{/if} {if 200 lte 600}yo{/if} {if 200 le 600}yup{/if} {if 5 <= 3}no{/if}
+---
+{if 5==5}yes1{/if} {if 5=='5'}yes2{/if} {if true=='1'}yes3{/if} {if true=='true'}yo{/if} {if 'bleh'=='bleh'}yup{/if}  {if 0=='1'}no{/if} {if 'ble'=='bleh'}naah{/if}
+---
+{if 5 eq 5}yes1{/if} {if 5 eq '5'}yes2{/if} {if true eq '1'}yes3{/if} {if true eq 'true'}yo{/if} {if 'bleh' eq 'bleh'}yup{/if}  {if 0 eq '1'}no{/if} {if 'ble' eq 'bleh'}naah{/if}
+---
+{if 4 != 4}no{/if} {if 4 != '4'}no{/if} {if '4' != 4}no{/if} {if '4' != '4'}no{/if} {if '3' != '4'}yes1{/if} {if true != false}yes2{/if} {if 'umakant' != 'Umakant'}yes3{/if}
+---
+{if 4 neq 4}no{/if} {if 4 neq '4'}no{/if} {if '4' neq 4}no{/if} {if '4' neq '4'}no{/if} {if '3' neq '4'}yes1{/if} {if true neq false}yes2{/if} {if 'umakant' neq 'Umakant'}yes3{/if}
+---
+{if 2 !== '2'}yes1{/if} {if false !== ''}yes2{/if} {if false !== false}no1{/if} {if 'uma' !== 'uma'}no2{/if} {if 'uma' !== 'umakant'}yup3{/if}
+---
+{if 2 === '2'}yes1{/if} {if false === ''}yes2{/if} {if false === false}no1{/if} {if 'uma' === 'uma'}no2{/if} {if 'uma' === 'umakant'}yup3{/if}
+---
+{if $a % $b == 0}test1{/if} {if $a % $b != 5}test2{/if}
+>>> data.json
+{"a":15,"b":3}
+---
+{if $a is not div by 4}test1{/if} {if $a is div by 5}test2{/if}
+>>> data.json
+{"a":15,"b":10}
+---
+{if $c is not even}test-1{/if} {if $b is even}test0{/if} {if $a is not even by $b}test1{/if} {if $a is even by $c}test2{/if} {if ($a/$b) % 2  != 0}test3{/if} {if ($a/$c)%2 == 0}test4{/if}
+>>> data.json
+{"a":6,"b":2,"c":3}
+---
+{if $b is not odd}test-1{/if} {if $c is odd}test0{/if} {if $a is not odd by $c}test1{/if} {if $a is odd by $b}test2{/if} {if ($a/$b) % 2  != 0}test3{/if} {if ($a/$c)%2 == 0}test4{/if}
+>>> data.json
+{"a":6,"b":2,"c":3}
+---
+{if true && true}test1{/if} {if true and false}test2{/if} {if 1 and true}test3{/if} {if 'test' and true}test4{/if} {if 'test' &&  'test'}test5{/if} {if $a and $b}test6{/if} {if $a && $c}test7{/if}
+>>> data.json
+{"a":true,"b":false,"c":"yo"}
+---
+{if true || true}test1{/if} {if true or false}test2{/if} {if 1 or true}test3{/if} {if 'test' or true}test4{/if} {if 'test' ||  'test'}test5{/if} {if $a || $b}test6{/if} {if $a || $c}test7{/if}
+>>> data.json
+{"a":false,"b":false,"c":"yo"}
+---
+{if false xor false}test1{/if} {if true xor false}test2{/if} {if 1 xor true}test3{/if} {if 'test' xor true}test4{/if} {if $a xor $b}test5{/if} {if $a xor $c}test6{/if} {if $b xor $d}test7{/if}
+>>> data.json
+{"a":false,"b":true,"c":false,"d":true}
+---
+{if ($a || $b) && !($a && $b)}test1{/if} {if ($a || $c) && !($a && $c)}test2{/if}
+>>> data.json
+{"a":false,"b":true,"c":false,"d":true}
+---
+-{append var='newA' value='a'}
+{append var='newA' value='b'}
+{append var='newA' value='c'} {append var='newA' value='d'}
+-
+---
+{foreach $newA as $k => $v}
+	[{$k}]: {$v}
+{/foreach} 
+---
+{append var='a' value='10' scope=parent}
+---
+{foreach  $newA  as  $v}
+	{$v} 
+{/foreach} 
+---
+{append var='a' value='15' index=10 scope=global}
+{$a[10]}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{append 'name' 'Bob' index='first'}
+{append 'name' 'Meyer' index='last'}
+---
+-{append var='newA' value='a'}
+{append var='newA' value='b'}
+{append var='newA' value='c'} {append var='newA' value='d'}
+-
+
+{append var='a' value='10' scope=parent}
+
+{append var='a' value='15' index=10 scope=global}
+{$a[10]}
+
+{append 'name' 'Bob' index='first'}
+{append 'name' 'Meyer' index='last'}
+
+{$name.first} {$name.last}
+
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{assign var='str'  value='test12345'}
+{$str}
+---
+{assign var='num'  value=777}
+{$num}
+>>> data.json
+{"num":7}
+---
+{assign var='zzz'  			value='abc'}
+{$zzz}
+---
+{assign 	
+	value   =   'd=ef'
+	var	=	'zzz'}
+{$zzz}
+---
+{assign var='zzz'  			value='it\'s OK'}
+{$zzz}
+---
+{assign    var	=	'zzz' value	=	"abc\"def\tghi"}
+{$zzz}
+---
+{assign var=zzz value=not_in_quotes}
+{$zzz}
+---
+{assign var=zzz value=$foo|replace:'bar':'abc'|upper}
+{$zzz}
+>>> data.json
+{"foo":"bar"}
+---
+{assign var=$ob['prop1'] value="test PROP"}
+{$prop1}	//$prop1 == 'test PROP' 
+{$ob['prop1']}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{assign var="abc{for $ccc=1 to 3}{$ccc}{/for}" value="generate name of var!"}
+{$abc123}
+---
+{assign var=$foo  value='new_value_of_foo'}
+[{$foo}][{$bar}]
+>>> data.json
+{"foo":"bar"}
+---
+{ assign var='num'  value=888 }
+  {    assign var='num'  value=999}
+---
+{
+assign var='num'  value=999 
+}
+---
+{	assign var='num'  value=1		}
+---
+{assign var='num'  value="111"}
+---
+{$num}
+>>> data.json
+{"num":7}
+---
+{assign var="test_with_code" value=$foo}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{assign var="test_with_code" value="$foo"}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{assign var="test_with_code" value='$foo'}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{assign var="test_with_code" value="{if $foo}aaa{else}zzzz{/if}"}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{assign var="test_with_code" value="{for $z=1 to 5}[{$z}]{/for}"}
+{$test_with_code}
+---
+{assign var="test_with_code" value="| {$ob.prop2.txt} + [{$foo}]"}
+{$test_with_code}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{assign var="test_with_code" value="{foreach $o as $k => $v}[{$k}]({$v}) {/foreach}"}
+{$test_with_code}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{assign var="testOb" value=$ob}
+[{$testOb.prop1}]
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{assign var="testOb" value="$ob"}
+{*[{$testOb.prop1}]*}    {* TODO *}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{assign var="testOb" value='$ob'}
+[{$testOb}]
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{assign var='foo' value='test'}
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{assign var=x value='\''|replace:"'":'"'}
+{$x}
+---
+{assign var="y" value=$foo|default:"no value" scope=global   nocache}
+{$y}
+>>> data.json
+{"foo":"bar"}
+---
+{$x = {isEmptyStr s='abc'}}
+{$x}
+---
+{assign x {isEmptyStr s='abc'}}
+{$x}
+---
+{assign 'cnt' $foo|replace:"bar":"bbbar"|count_characters  scope=global  nocache}  {*short-hand*}
+{$cnt}
+>>> data.json
+{"foo":"bar"}
+---
+{assign var=zzz value=[1,[8,['a',$foo]],3]}
+{$zzz[1][1][1]}
+>>> data.json
+{"foo":"bar"}
+---
+{assign var=yyy value="|`$num + 3`|"}
+{"`$yyy`"}
+>>> data.json
+{"num":7}
+---
+{*call name="testF"*}  //error "Call to undefined function"
+---
+{function name='testF' par='test'}from testF {$par}{/function}-
+---
+{*call name="testF"*}  //error "Call to undefined function"
+
+{function name='testF' par='test'}from testF {$par}{/function}-
+
+{call name=testF}
+---
+{*call name="testF"*}  //error "Call to undefined function"
+
+{function name='testF' par='test'}from testF {$par}{/function}-
+
+{call name=testF}
+
+{$fname = 'testF'}
+{call name=$fname}
+{call name="$fname"}
+{call name="{$fname}"}
+{call testF}
+{call "testF" par='test'}
+{call $fname par='test'}
+---
+{*call name="testF"*}  //error "Call to undefined function"
+
+{function name='testF' par='test'}from testF {$par}{/function}-
+
+{call name=testF}
+
+{$fname = 'testF'}
+{call name=$fname}
+{call name="$fname"}
+{call name="{$fname}"}
+{call testF}
+{call "testF" par='test'}
+{call $fname par='test'}
+
+{$t = 'test'}
+{call name="{$t}F" par="[{$t}]"}
+---
+{*call name="sayHello" to='world'*}	 //Error "Call to undefined function smarty_template_function_sayHello()"
+---
+{*call name="testF"*}  //error "Call to undefined function"
+
+{function name='testF' par='test'}from testF {$par}{/function}-
+
+{call name=testF}
+
+{$fname = 'testF'}
+{call name=$fname}
+{call name="$fname"}
+{call name="{$fname}"}
+{call testF}
+{call "testF" par='test'}
+{call $fname par='test'}
+
+{$t = 'test'}
+{call name="{$t}F" par="[{$t}]"}
+
+{*call name="sayHello" to='world'*}	 //Error "Call to undefined function smarty_template_function_sayHello()"
+
+{call name="{$fname}" assign=zzz par='abcd'}
+-{$zzz}-
+
+>>> data.json
+{}
+---
+{capture name='testCapture1'}
+this will be captured
+{for $i=1 to 10}
+   {$i}
+{/for}
+{/capture}
+---
+{capture name='testCapture1'}
+this will be captured
+{for $i=1 to 10}
+   {$i}
+{/for}
+{/capture}
+
+[{$smarty.capture.testCapture1}]
+---
+{capture name='withTextarea'}
+   <textarea>
+      test test test
+   </textarea>
+{/capture}
+---
+{capture name='testCapture1'}
+this will be captured
+{for $i=1 to 10}
+   {$i}
+{/for}
+{/capture}
+
+{capture name='withTextarea'}
+   <textarea>
+      test test test
+   </textarea>
+{/capture}
+
+[{$smarty.capture.withTextarea}]
+---
+{capture name='testCapture2' assign='captureA'}
+this will be captured into variable
+{foreach $o as $i}{$i}{/foreach}
+{/capture}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{$captureA}
+---
+{$arr = []}
+{capture name='testCapture3' append='arr'}aaa{/capture}
+{capture name='testCapture4' append='arr'}bbb{/capture}
+{foreach $arr as $i}
+	[{$i}]
+{/foreach}
+---
+{capture name='testCapture5' append='newA'}
+this will be captured into new array
+{foreach $o as $i}{$i}{/foreach}
+{/capture}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{capture name='testCapture6' append='newA'}
+this will be captured into new array
+{foreach $o as $i}{$i}{/foreach}
+{/capture}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{capture name='testCapture1'}
+this will be captured
+{for $i=1 to 10}
+   {$i}
+{/for}
+{/capture}
+
+{capture name='withTextarea'}
+   <textarea>
+      test test test
+   </textarea>
+{/capture}
+
+{capture name='testCapture2' assign='captureA'}
+this will be captured into variable
+{foreach $o as $i}{$i}{/foreach}
+{/capture}
+
+{$arr = []}
+{capture name='testCapture3' append='arr'}aaa{/capture}
+{capture name='testCapture4' append='arr'}bbb{/capture}
+{foreach $arr as $i}
+	[{$i}]
+{/foreach}
+
+{capture name='testCapture5' append='newA'}
+this will be captured into new array
+{foreach $o as $i}{$i}{/foreach}
+{/capture}
+
+{capture name='testCapture6' append='newA'}
+this will be captured into new array
+{foreach $o as $i}{$i}{/foreach}
+{/capture}
+
+--
+{foreach $newA as $i}{$i}{/foreach}
+--
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{capture testC}
+	teeest
+{/capture}
+{$smarty.capture.testC}
+---
+--{* comment *}--
+---
+-----1-------
+{* comment *}
+-----1-------
+---
+-----1'-------
+{* 
+
+comment 
+
+*}
+-----1'-------
+---
+{* comment *}
+---
+-{* comment *}
+---
+{* comment *}-
+---
+{counter name='c1' start=100 skip=2 direction='down'}-
+{counter name='c1'}-
+{counter name='c1'}-
+{counter name='c1' direction='up'}-
+{counter name='c1'}-
+---
+{counter start=5 skip=2}-
+{counter start=7 skip=2}-
+---
+{counter start=0 skip=2}
+{counter}
+{counter skip=3}
+{counter}
+---
+{foreach $a as  $i}
+[{counter name='c2' assign='zzz'}]
+{/foreach}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{$zzz}
+---
+{counter name='c2' assign='xxx'}
+---
+zzz:[{$zzz}]
+xxx:[{$xxx}]
+---
+{counter name='c2'}
+---
+xxx:[{$xxx}]
+---
+{$v = 10}
+{counter name='c3' start=$v skip=2}
+{counter name='c3'}
+---
+{counter name='c3' print=false}
+---
+{counter name='c3' print=FALSE}
+
+>>> data.json
+{}
+---
+{foreach $o as $i}
+	[{cycle values="1,2"}]
+{/foreach}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{cycle values="1,2" print=true}-
+---
+{foreach $o as $i}
+	[{cycle name='c1' values="1,2" advance=false}]
+{/foreach}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{foreach $a as $i}
+	[{cycle name='c2' values=$a}]
+{/foreach}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{foreach $a as $i}
+	[{cycle name='c3' values=$a assign='zzz'}]
+{/foreach}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{cycle name=t values="1,2" print=false}
+---
+{cycle name=t reset=true}
+---
+{cycle name=t}
+---
+{cycle name=x values='aa,bb'}
+{cycle name=x values='cc,dd'}
+---
+{cycle values='xx,yy'}
+{cycle}
+---
+{cycle name=y values="aa|bb" delimiter='|'}
+---
+{cycle name=y values="aa|bb"}
+---
+{cycle name=y values="xx,yy"}
+---
+{cycle name=y values="xx,yy" delimiter=','}
+---
+{cycle name=y values="aa|bb" delimiter='|' assign=cycled}
+{$cycled}
+---
+{cycle name=y values="$foo,[{$foo}]" delimiter=','}
+{cycle name=y}
+>>> data.json
+{"foo":"bar"}
+---
+{eval var=$code}
+>>> settings.json
+{"report":"has to be Twig code now"}
+>>> data.json
+{"code":"[{$ob.prop2.txt}]"}
+---
+{eval var=$code assign='zzz'}
+{$zzz}
+>>> settings.json
+{"report":"has to be Twig code now"}
+>>> data.json
+{"code":"[{$ob.prop2.txt}]"}
+---
+{eval var='*$zzz*'}
+---
+{eval var='*$zzz*' assign='xxx'}
+{$xxx}
+---
+{eval var='$zzz=50'}
+{$zzz}
+---
+{eval var="{for $i=1 to 5}[$i]{/for}" assign="$foo{$foo}"}
+{$barbar}
+>>> settings.json
+{"report":"has to be a simple name"}
+>>> data.json
+{"foo":"bar"}
+---
+{$c = '{for $i=0 to 5}[{$i}]{/for}'}
+{eval var=$c}
+{eval var="$c"}
+{eval var="{$c}"}
+{eval $c}
+>>> settings.json
+{"report":"has to be Twig code now"}
+---
+{literal}                                                  
+   There are some {JScript} books you may find interesting:
+{/literal}                                                 
+---
+{foreach $books as $i => $book}
+	<div style="background-color: {cycle values="cyan,yellow"};">
+		[{$i+1}] {$book.title} by {$book.author} 
+		{if $book.price}                                
+			<span style="color:red">${$book.price}</span>
+		{/if}                                           
+	</div>
+{foreachelse}
+	No books
+{/foreach}
+>>> data.json
+{"books":[{"title":"JavaScript: The Definitive Guide","author":"David Flanagan","price":"31.18"},{"title":"Murach JavaScript and DOM Scripting","author":"Ray Harris","price":""},{"title":"Head First JavaScript","author":"Michael Morrison","price":"29.54"}]}
+---
+{foreach $books as $i => $book}
+	<div style="background-color: {cycle values="cyan,yellow"};">
+		[{$i+1}] {$book.title} by {$book.author} 
+		{if $book.price}                                
+			<span style="color:red">${$book.price}</span>
+		{/if}                                           
+	</div>
+{foreachelse}
+	No books
+{/foreach}
+
+Total: {$book@total}
+>>> data.json
+{"books":[{"title":"JavaScript: The Definitive Guide","author":"David Flanagan","price":"31.18"},{"title":"Murach JavaScript and DOM Scripting","author":"Ray Harris","price":""},{"title":"Head First JavaScript","author":"Michael Morrison","price":"29.54"}]}
+---
+------
+{for $i=-5 to -3 step -1} 
+	{$i}
+{/for}
+---
+{for $i=-5 to -3 step 2} 
+	{$i}
+{/for}
+---
+{for $i=20 to 0} 
+	{$i}
+{/for}
+---
+{for $i=20 to 5 step -1} 
+	{$i}
+{/for}
+---
+{for $i=-10 to -1}
+	{$i}
+{/for}
+---
+{for $i=10 to 1 step -2}
+	{$i}
+{/for}
+---
+{for $i=-10 to -20 step -2}
+	{$i}
+{/for}
+---
+{for $i=-20 to -10 step 2}
+	{$i}
+{/for}
+---
+{for $i=1 to 10}
+	{$i}
+{/for}
+---
+{for $i=1 to 15 step 2}
+	{$i}
+{/for}
+---
+{for $i=1 to 255 step 4 max=20} 
+	{$i}
+{/for}
+---
+----------------------
+{$forFrom = 1}
+{$forTo = 7}
+{$forStep = 1}
+{$forMax = 6}
+{for	$i=$forFrom 	to  $forTo step      $forStep     max=$forMax} 
+	{$i}
+{/for}
+----------------------
+{for $i=1 to $forTo step "2" max=20} 
+	{$i}
+{/for}
+----------------------
+{for $i=0 to 10}
+	{if $i == 3}
+		skip 3
+		{continue}
+	{/if}
+	{if $i == 5}
+		last 5
+		{break}
+	{/if}
+	[{$i}]
+{/for}
+--------------------
+---
+{foreach $o as $k => $v}
+	[{$v@index}] {$k}:{$v}
+{/foreach}
+------------------------------------------
+{foreach $o as $v}
+	[{$v@index}] {$v@key}:{$v}
+{/foreach}
+------------------------------------------
+{foreach		
+	$o		as		$k		=>		$v}
+	[{$v@index}] {$k}:{$v}
+{/foreach}
+------------------------------------------
+{$v@index}
+{$k}
+{$v}
+------------------------------------------
+{foreach $a as $vvv}
+	|{$vvv}|
+{/foreach}
+------------------------------------------
+{foreach $a as $vvv}
+	{$vvv@key}:|{$vvv}|
+{/foreach}
+------------------------------------------
+{foreach $a as $i}{$i}{foreachelse}
+error
+{/foreach}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"],"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{foreach $aEmpty as $k => $v}
+	error
+{foreachelse}
+	no array
+{/foreach}
+>>> data.json
+{"aEmpty":[]}
+---
+{foreach $aEmpty as $k => $v}error{foreachelse}no array{/foreach}
+>>> data.json
+{"aEmpty":[]}
+---
+{foreach $ob as $k => $v}
+	{if $v@index eq 1}   {* this is object *}
+		{if $v.bool_true}
+			[{$v.txt}]
+		{/if}
+	{/if}
+
+	{if $v@iteration == 2}
+		{foreach $v as $vv}
+			{$vv}
+		{/foreach}
+	{/if}
+
+	{if $v@first}
+		this is first
+	{/if}
+
+	{if $v@last}
+		this is last
+	{/if}
+
+{/foreach}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{if $v@show}
+	foreach was shown
+{/if}
+---
+index:[{$v@index}]
+iteration:[{$v@iteration}]
+total:[{$v@total}]
+---
+{foreach $a as $k => $v}
+	{$k+1}: {$v}
+{/foreach}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{assign var="idx" value=$v@total}
+---
+idx:[{$idx}]
+---
+============================================
+{foreach from=$a key=mykey item=myitem}
+	[{$mykey}]:[{$myitem}]
+{/foreach}
+============================================
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{foreach from=$o item=myitem}
+	[{$myitem}]
+{/foreach}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{foreach from=$a key='mykey' item='myitem'}
+	[{$mykey}]:[{$myitem}]
+{/foreach}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{foreach from=$a item="myiiii" name='smarty2'}
+	{$smarty.foreach.smarty2.index}|{$smarty.foreach.smarty2.iteration}|{$smarty.foreach.smarty2.first}|{$smarty.foreach.smarty2.last} [{$myiiii}]
+{/foreach}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+[{$smarty.foreach.smarty2.show}] [{$smarty.foreach.smarty2.total}]
+---
+{foreach from=$num item='myitem'}
+	[{$myitem}]
+{/foreach}
+>>> settings.json
+{"modes":["off"],"twig":""}
+>>> data.json
+{"num":7}
+---
+{foreach $num as $k => $v}
+	[{$v@index}] {$k}:{$v}
+{/foreach}
+>>> settings.json
+{"modes":["off"],"twig":""}
+>>> data.json
+{"num":7}
+---
+{foreach from=$num key='k' item='myitem'}
+	[{$k}: {$myitem}]
+{/foreach}
+>>> settings.json
+{"modes":["off"],"twig":""}
+>>> data.json
+{"num":7}
+---
+{foreach from=777 item='myitem'}
+	[{$myitem}]
+{/foreach}
+>>> settings.json
+{"modes":["off"],"twig":""}
+---
+{foreach from='abcdef' item='myitem'}
+	[{$myitem}]
+{/foreach}
+>>> settings.json
+{"modes":["off"],"twig":""}
+---
+{foreach from=ghijkl item='myitem'}
+	[{$myitem}]
+{/foreach}
+>>> settings.json
+{"modes":["off"],"twig":""}
+---
+{$Question = ['Answers' => ['one','two']]}
+{foreach from=$Question.Answers key="aid" item="answer" name="Loop"}{$aid}: {$answer}{/foreach}
+---
+---------------------
+{$colors = ['black'=>'#000', 'blue'=>'#00F', 'green'=>'#0F0', 'red'=>'#F00', 'white'=>'#FFF']}
+{foreach $colors as $color_name=>$color_code}
+	{if $color_name == "red"}
+		{continue}
+	{/if}
+	<span style="color:{$color_code}">[{$color_code@index}][{$color_code@iteration}][{$color_code@first}][{$color_code@last}][{$color_code@total}] {$color_name}</span>
+{/foreach}
+[{$color_code@show}] [{$color_code@total}]
+---------------------
+{foreach $colors as $color_name=>$color_code}
+	{if $color_name == "red"}
+		{break}
+	{/if}
+	<span style="color:{$color_code}">[{$color_code@index}][{$color_code@iteration}][{$color_code@first}][{$color_code@last}][{$color_code@total}] {$color_name}</span>
+{/foreach}
+[{$color_code@show}] [{$color_code@total}]
+---------------------
+---
+{$numbers = ['1', '2', '3', '4', '5']}
+{foreach $numbers as $num}
+	-----
+	{if $num == "2"}
+		{continue}
+	{/if}
+	{if $num == "4"}
+		{break}
+	{/if}
+	[{$num@index}][{$num@iteration}][{$num@first}][{$num@last}][{$num@total}] {$num}
+{/foreach}
+[{$num@show}] [{$num@total}]
+>>> data.json
+{"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$xxx = 'str in var'}
+{$yyy = 888}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+---
+{function name="testFunc5"}[{$par}]{/function}-
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+---
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+>>> data.json
+{"foo":"bar"}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+
+{testX x=strayFunc($foo,'abc')}
+{testX x={strayFunc('a','b')}}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+
+{testX x=strayFunc($foo,'abc')}
+{testX x={strayFunc('a','b')}}
+
+{testX x="|$foo|"}
+{testX x="|`$ob.prop2.txt`|"}
+{testX x="$a $b"|upper}
+{testX x=strayFunc($foo|upper,"=$a=")}
+{testX x="$a|upper"}
+{testX x="$a + $b"}
+{testX x="$a {$b}"}	
+{testX x="$a {$b|upper}"}
+{testX x="{counter} $a"}
+{testX x=" {for $j=1 to 3}$j{/for} "}
+{testX x="{for $z=1 to 5}{$z}{/for} $a|upper {$b|upper}"}
+{testX x="ab{counter}cd"}
+{testX x="ab{counter}cd$a s"}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+
+{testX x=strayFunc($foo,'abc')}
+{testX x={strayFunc('a','b')}}
+
+{testX x="|$foo|"}
+{testX x="|`$ob.prop2.txt`|"}
+{testX x="$a $b"|upper}
+{testX x=strayFunc($foo|upper,"=$a=")}
+{testX x="$a|upper"}
+{testX x="$a + $b"}
+{testX x="$a {$b}"}	
+{testX x="$a {$b|upper}"}
+{testX x="{counter} $a"}
+{testX x=" {for $j=1 to 3}$j{/for} "}
+{testX x="{for $z=1 to 5}{$z}{/for} $a|upper {$b|upper}"}
+{testX x="ab{counter}cd"}
+{testX x="ab{counter}cd$a s"}
+
+{testX x=strayFunc("$foo {$foo} ",  $foo|upper)}
+{testX x = {sayHello to='world'}}
+{testX x={sayHello to="$foo {$foo|upper}"}}
+{testX x=$foo|replace:'bar':"[$foo]"}
+{testX x=$foo|replace:'bar':$foo|upper}
+{testX x="$foo|replace : 'bar' : $foo|upper"}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+
+{testX x=strayFunc($foo,'abc')}
+{testX x={strayFunc('a','b')}}
+
+{testX x="|$foo|"}
+{testX x="|`$ob.prop2.txt`|"}
+{testX x="$a $b"|upper}
+{testX x=strayFunc($foo|upper,"=$a=")}
+{testX x="$a|upper"}
+{testX x="$a + $b"}
+{testX x="$a {$b}"}	
+{testX x="$a {$b|upper}"}
+{testX x="{counter} $a"}
+{testX x=" {for $j=1 to 3}$j{/for} "}
+{testX x="{for $z=1 to 5}{$z}{/for} $a|upper {$b|upper}"}
+{testX x="ab{counter}cd"}
+{testX x="ab{counter}cd$a s"}
+
+{testX x=strayFunc("$foo {$foo} ",  $foo|upper)}
+{testX x = {sayHello to='world'}}
+{testX x={sayHello to="$foo {$foo|upper}"}}
+{testX x=$foo|replace:'bar':"[$foo]"}
+{testX x=$foo|replace:'bar':$foo|upper}
+{testX x="$foo|replace : 'bar' : $foo|upper"}
+
+{$x = 10}
+{{counter name='invar'} + $x + 7 + '10'|replace:1:2}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+
+{testX x=strayFunc($foo,'abc')}
+{testX x={strayFunc('a','b')}}
+
+{testX x="|$foo|"}
+{testX x="|`$ob.prop2.txt`|"}
+{testX x="$a $b"|upper}
+{testX x=strayFunc($foo|upper,"=$a=")}
+{testX x="$a|upper"}
+{testX x="$a + $b"}
+{testX x="$a {$b}"}	
+{testX x="$a {$b|upper}"}
+{testX x="{counter} $a"}
+{testX x=" {for $j=1 to 3}$j{/for} "}
+{testX x="{for $z=1 to 5}{$z}{/for} $a|upper {$b|upper}"}
+{testX x="ab{counter}cd"}
+{testX x="ab{counter}cd$a s"}
+
+{testX x=strayFunc("$foo {$foo} ",  $foo|upper)}
+{testX x = {sayHello to='world'}}
+{testX x={sayHello to="$foo {$foo|upper}"}}
+{testX x=$foo|replace:'bar':"[$foo]"}
+{testX x=$foo|replace:'bar':$foo|upper}
+{testX x="$foo|replace : 'bar' : $foo|upper"}
+
+{$x = 10}
+{{counter name='invar'} + $x + 7 + '10'|replace:1:2}
+
+{testX x={call name='testX' x='x'}}
+{testX x={call name='testX' x="{$a|upper}"}}	
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+
+{testX x=strayFunc($foo,'abc')}
+{testX x={strayFunc('a','b')}}
+
+{testX x="|$foo|"}
+{testX x="|`$ob.prop2.txt`|"}
+{testX x="$a $b"|upper}
+{testX x=strayFunc($foo|upper,"=$a=")}
+{testX x="$a|upper"}
+{testX x="$a + $b"}
+{testX x="$a {$b}"}	
+{testX x="$a {$b|upper}"}
+{testX x="{counter} $a"}
+{testX x=" {for $j=1 to 3}$j{/for} "}
+{testX x="{for $z=1 to 5}{$z}{/for} $a|upper {$b|upper}"}
+{testX x="ab{counter}cd"}
+{testX x="ab{counter}cd$a s"}
+
+{testX x=strayFunc("$foo {$foo} ",  $foo|upper)}
+{testX x = {sayHello to='world'}}
+{testX x={sayHello to="$foo {$foo|upper}"}}
+{testX x=$foo|replace:'bar':"[$foo]"}
+{testX x=$foo|replace:'bar':$foo|upper}
+{testX x="$foo|replace : 'bar' : $foo|upper"}
+
+{$x = 10}
+{{counter name='invar'} + $x + 7 + '10'|replace:1:2}
+
+{testX x={call name='testX' x='x'}}
+{testX x={call name='testX' x="{$a|upper}"}}	
+
+{testX x=abcd|upper}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+{function testY}
+	{foreach $y as $k => $v}
+		[{$k}: {$v}]
+	{/foreach}
+{/function}-
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+
+{testX x=strayFunc($foo,'abc')}
+{testX x={strayFunc('a','b')}}
+
+{testX x="|$foo|"}
+{testX x="|`$ob.prop2.txt`|"}
+{testX x="$a $b"|upper}
+{testX x=strayFunc($foo|upper,"=$a=")}
+{testX x="$a|upper"}
+{testX x="$a + $b"}
+{testX x="$a {$b}"}	
+{testX x="$a {$b|upper}"}
+{testX x="{counter} $a"}
+{testX x=" {for $j=1 to 3}$j{/for} "}
+{testX x="{for $z=1 to 5}{$z}{/for} $a|upper {$b|upper}"}
+{testX x="ab{counter}cd"}
+{testX x="ab{counter}cd$a s"}
+
+{testX x=strayFunc("$foo {$foo} ",  $foo|upper)}
+{testX x = {sayHello to='world'}}
+{testX x={sayHello to="$foo {$foo|upper}"}}
+{testX x=$foo|replace:'bar':"[$foo]"}
+{testX x=$foo|replace:'bar':$foo|upper}
+{testX x="$foo|replace : 'bar' : $foo|upper"}
+
+{$x = 10}
+{{counter name='invar'} + $x + 7 + '10'|replace:1:2}
+
+{testX x={call name='testX' x='x'}}
+{testX x={call name='testX' x="{$a|upper}"}}	
+
+{testX x=abcd|upper}
+
+{function testY}
+	{foreach $y as $k => $v}
+		[{$k}: {$v}]
+	{/foreach}
+{/function}-
+
+{testY y=['ab',$foo,"$foo","{$foo}"]}
+{testY y=['nnnnn', 'abc' => 'aaa', 'bbb' => 'zzz']}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+-{function name="testFunc1"}
+	[this is function]
+	global variable $ob.prop2.txt is {$ob.prop2.txt}
+{/function}-
+
+[{testFunc1}]
+
+-{function name="testFunc2" parStr='test' parNum=777}
+	[this is function with params {$parStr} {$parNum} ]
+	and global variable $ob.prop2.num is {$ob.prop2.num}
+{/function}-
+
+{testFunc2}
+
+{testFunc2 parStr='new str'}
+
+{$xxx = 'str in var'}
+{$yyy = 888}
+
+{testFunc2 parStr=$xxx parNum=$yyy}
+
+-{function name="testFunc3"}
+	[this is function without default params]
+	{$par}
+{/function}-
+
+{testFunc3 par='str'}
+{testFunc3 par=str_without_quotes}
+
+{function name="testFunc4" parStr1="abc\"def"} [{$parStr1}] [{$parStr2}] {/function}-
+-
+{testFunc4 parStr2='ghi\'jkl'}-
+
+{function name="testFunc5"}[{$par}]{/function}-
+
+{testFunc5 par='abcdef'}
+
+{testFunc5 par='{if $foo}aaa{else}zzzz{/if}'}	//not parsed!
+
+{testFunc5 par="abcdef"}
+
+{testFunc5 par=abcdef}
+
+{testFunc5 par="$foo"}
+
+{testFunc5 par=$foo}
+
+{testFunc5 par=$foo|replace:'bar':'ZZZ'}	//variable
+
+{testFunc5 par=strayFunc($foo,'abc')}		//variable
+
+{testFunc5 par=strayNoArgs()}
+
+{testFunc5 par=strayNoArgs()|replace:'bar':'zar'}
+
+{testFunc5 par="before {if $foo}aaa{else}zzzz{/if} {for $ccc=1 to 7}|{$ccc}|{/for} after"}	//template
+
+{testFunc5 par={counter}}
+
+{testFunc5 par=true}
+
+{testFunc5 par=TRUE}
+
+{testFunc5 par=TRue}
+
+{testFunc5 par=false}
+
+{testFunc5 par=falsE}
+
+{$ob[':strange : param* | $name| @ [(name)]'] = '!@#$%^&*()'}
+{testFunc5 par=$ob[':strange : param* | $name| @ [(name)]']}
+
+{function name="testFunc6"} {$par.prop2.txt} {/function}	//param is an Object
+{testFunc6 par=$ob}
+{*testFunc6 par="$ob"*}  {* TODO *}
+
+{function testFunc7} property: {$par.txt} {/function}	//param is an Object's property
+{testFunc7 par=$ob.prop2}
+
+{function 'testFunc8'} {$par = 'zzzz'} {$par} {/function}  // change local object
+{testFunc8 par=$foo}
+{$foo}
+
+{function "testFunc9"} {$par.prop3 = 'new'} {$par.prop3} {/function}  // set new property
+{testFunc9 par=$ob}
+
+{function name="testBool"}{if $b}{$b}{/if}{/function}-
+{testBool b=true}
+{testBool b=false}
+{testBool b='true'}
+{testBool b='false'}
+{testBool b="true"}
+{testBool b="false"}
+
+{function name="testX"}[{$x}]{/function}-
+{testX x='a b\'cd'|upper}
+{testX x='a b\'cd'|replace:'a b':'xy'|upper|replace:"xy":"A|B|C"}
+{testX x='{$foo}'|upper}
+{testX x='a\'a'|replace:'a':' b '}
+{testX x='a\'a'|replace:"'":' " '}
+{testX x=$foo|replace:'bar':'b a r'|upper|replace:'A':"{ a }"}
+
+{testX x=$a[2]}
+{$i=5}
+{testX x=$a[$i]}
+
+{$ob.prop2['n'] = 7}
+{$ob.prop2['n']}
+
+{$ob.prop2.n = $num}
+{testX x=$a[$ob.prop2['n']]}
+
+{$a = a}
+{$b = b}
+{testX x="{$a} z {$b}"|upper}
+{testX x="{$a}|upper"}
+{testX x="ab{counter}cd{$a|upper}s"}
+{testX x=abcd}
+
+{testX x={isEmptyStr s=''}}
+{testX x={sayHello to='world'}}
+{testX x={sayHello to=$foo|upper}}
+{testX x={counter} a='x'}
+
+{testX x=strayFunc($foo,'abc')}
+{testX x={strayFunc('a','b')}}
+
+{testX x="|$foo|"}
+{testX x="|`$ob.prop2.txt`|"}
+{testX x="$a $b"|upper}
+{testX x=strayFunc($foo|upper,"=$a=")}
+{testX x="$a|upper"}
+{testX x="$a + $b"}
+{testX x="$a {$b}"}	
+{testX x="$a {$b|upper}"}
+{testX x="{counter} $a"}
+{testX x=" {for $j=1 to 3}$j{/for} "}
+{testX x="{for $z=1 to 5}{$z}{/for} $a|upper {$b|upper}"}
+{testX x="ab{counter}cd"}
+{testX x="ab{counter}cd$a s"}
+
+{testX x=strayFunc("$foo {$foo} ",  $foo|upper)}
+{testX x = {sayHello to='world'}}
+{testX x={sayHello to="$foo {$foo|upper}"}}
+{testX x=$foo|replace:'bar':"[$foo]"}
+{testX x=$foo|replace:'bar':$foo|upper}
+{testX x="$foo|replace : 'bar' : $foo|upper"}
+
+{$x = 10}
+{{counter name='invar'} + $x + 7 + '10'|replace:1:2}
+
+{testX x={call name='testX' x='x'}}
+{testX x={call name='testX' x="{$a|upper}"}}	
+
+{testX x=abcd|upper}
+
+{function testY}
+	{foreach $y as $k => $v}
+		[{$k}: {$v}]
+	{/foreach}
+{/function}-
+
+{testY y=['ab',$foo,"$foo","{$foo}"]}
+{testY y=['nnnnn', 'abc' => 'aaa', 'bbb' => 'zzz']}
+
+{testX y=['a','b','c'] x='test'}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+{$options = [aaa=>'a', bbb=>'b', ccc=>'c']}
+{html_checkboxes options=$options}
+---
+{$values = ['a','b']}
+{$output = ['out1','out2']}
+---
+{html_checkboxes name=mycheck values=$values output=$output}
+---
+{html_checkboxes options=$options selected='bbb'}
+---
+{html_checkboxes options=$options separator='-' labels=false}
+---
+{html_checkboxes options=$options separator='|' assign='ckeckboxtags'}
+---
+{foreach $ckeckboxtags as $tag}
+	[{$tag}]
+{/foreach}
+---
+{$values = ['a','b']}
+{$output2 = ['x'=>'out1','y'=>'out2']}
+{html_checkboxes values=$values output=$output2}
+---
+{html_image file='/logo.png' width=48 height=48 alt=logo}
+---
+{html_image file='/logo.png' width=48 height=48 basedir='C:/' href='http://code.google.com/p/jsmart/'}
+---
+{html_image file='/logo.png' width=48 height=48 path_prefix='code.google.com/p/jsmart'}
+---
+{html_image file='/logo.png' width=48 height=48 style="{ border:0px }" class='myImg'}
+---
+{$options = [1800 => 'Joe Schmoe', 2003 => 'Charlie Brown', 9904 => 'Jack Smith']}
+{html_options options=$options}
+---
+{$options = [1800 => 'Joe Schmoe', 2003 => 'Charlie Brown', 9904 => 'Jack Smith']}
+{html_options options=$options}
+
+{$selected = '9904'}
+{html_options options=$options selected=$selected name='mySelect'}
+---
+{$values = ['golf', 'cricket', 'swim']}
+{$output = [6 => 'Golf', 7 => 'Swim', 9 => 'Cricket']}
+{html_options values=$values output=$output}
+---
+{$ids = [1000,1001,1002,1003]}
+{$names = ['Joe Schmoe','Jack Smith','Jane Johnson','Charlie Brown']}
+{$customer_id=1001}
+{html_radios name='id' values=$ids output=$names selected=$customer_id separator='<br />'}
+---
+{$values = ['a','b']}
+{$output2 = ['x'=>'out1','y'=>'out2']}
+{html_radios values=$values output=$output2}
+---
+{$options = [aaa=>'a', bbb=>'b', ccc=>'c']}
+{html_radios options=$options separator='|' assign='radiotags'}
+{foreach $radiotags as $tag}
+	[{$tag}]
+{/foreach}
+---
+{html_table loop=$a}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{html_table loop=$a inner=rows tr_attr=['class="odd",class="even"']}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{$people = ['Joe Schmoe', 'Charlie Brown', 'Jack Smith']}
+{html_table loop=$people}
+---
+-------------- vdir=up -----------------
+{html_table loop=$a vdir=up}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{html_table loop=$a inner=rows vdir=up}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+-------------- hdir=left -----------------
+{html_table loop=$a hdir=left}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{html_table loop=$a inner=rows hdir=left}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+-------------- vdir=up hdir=left -----------------
+{html_table loop=$a vdir=up hdir=left}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{html_table loop=$a inner=rows vdir=up hdir=left td_attr=['a=11','a=22','a=33']}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+--------------------------------------------------
+--------------------------------------------------
+{$colNames = ['Col1','Col2','Col3']}
+{html_table loop=$a cols=$colNames caption='My Table' th_attr=['attr=aa','attr1=bb','attr=cc']}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{html_table loop=$a cols='col1,col2,col3' table_attr="id='myTbl' class='mytbl'" th_attr='zz=yy' tr_attr="class='mytr'" td_attr="class='mytd'"}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{html_table loop=$a rows=2}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{html_table loop=$a cols=2 rows=2}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{html_table loop=$a cols=4 rows=5}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{$people = ['Joe Schmoe', 'Charlie Brown', 'Jack Smith']}
+{html_table loop=$people}
+
+--------------------------------------------------
+--------------------------------------------------
+{$colNames = ['Col1','Col2','Col3']}
+{html_table loop=$a cols=$colNames caption='My Table' th_attr=['attr=aa','attr1=bb','attr=cc']}
+
+{html_table loop=$a vdir=up hdir=left cols=$colNames}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{if $foo == 'bar'}
+	ok1
+{else}
+	er
+{/if}
+>>> data.json
+{"foo":"bar"}
+---
+{if $foo}foo {if $nullVar}bar{else}nobar{/if}{/if}
+>>> data.json
+{"foo":"bar","nullVar":null}
+---
+{if $foo != 'bar'}
+	er1
+{elseif $foo == 'abc'}
+	er2
+{else}
+	ok2
+{/if}
+>>> data.json
+{"foo":"bar"}
+---
+{if $foo != 'bar'}
+	er11
+{elseif $foo == 'abc'}
+	er22
+{elseif $foo == 'zzz'}
+	er33
+{elseif $foo == 'zzz'}
+	er44
+{else}
+	{if $foo == 'bar'}
+		ok3
+	{/if}
+{/if}
+>>> data.json
+{"foo":"bar"}
+---
+{if $foo != 'bar'}
+	er
+{elseif $foo == 'bar'}
+	ok4
+{/if}
+>>> data.json
+{"foo":"bar"}
+---
+{if $ob.prop2.txt == 'zzz'}
+   error
+{elseif $ob.prop2.num eq 777}
+	{if $ob.prop2.txt == 'txt'}
+		{if $ob.prop2.bool_true}
+			OK
+		{/if}
+	{/if}
+{/if}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{if $ob.prop2.txt neq 'txt'}
+   error
+{else}
+	{if !$ob.prop2.bool_true}
+		error
+	{elseif $ob.prop2.num is not even}
+		OK
+	{/if}
+{/if}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{if $ob.prop2.txt|upper eq 'TXT' && 4 IS EVEN && 7 is not even && 5 is odd && 6 is NOT odd}
+	{$ob.prop2.txt|upper}
+{/if}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{if 20 is div by 10 and 55 IS NOT DIV BY 3 and $num is odd}
+	{20 is div by 10 and 55 IS NOT DIV BY 3 and $num is odd}
+{/if}
+>>> data.json
+{"num":7}
+---
+{if 30 is even by 5  and  25 is NOT even by 5  and 15 is odd by 3   and   60 is  not  odd  by  10}
+	even by / odd by OK
+{/if}
+---
+aa{if $ob.prop2.bool_true}
+   true
+{else}
+   false
+{/if}
+abc
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{if 'ok'}
+	'ok'
+{else}
+	no 'ok'
+{/if}
+---
+{if "ok"}
+	"ok"
+{else}
+	no "ok"
+{/if}
+---
+{if "ok"|replace:'ok':'yes'|upper == 'YES'}
+	YES
+{else}
+	no YES
+{/if}
+---
+{if $foo|upper|replace:'B':'[B'|replace:'R':'R]' == '[BAR]'}
+	[BAR]
+{else}
+	no [BAR]
+{/if}
+>>> data.json
+{"foo":"bar"}
+---
+{if $foo|upper|replace:'B':'[B'|replace:'R':'R]' == '[BAR]' && 'abcd'|replace:'ab':'xy'|upper == 'XYCD'}
+	[BAR] XYCD
+{else}
+	no [BAR2] XYCD
+{/if}
+>>> data.json
+{"foo":"bar"}
+---
+{if $noVal|default:false}
+	error
+{else}
+	no such value
+{/if}
+---
+{if $sEmpty}
+	error
+{else}
+	empty string
+{/if}
+>>> data.json
+{"sEmpty":""}
+---
+t():[{isEmptyStr s=''}]   		//1
+f():[{isEmptyStr s='abc'}]   	//empty string
+---
+{if 'false'}
+	'false'
+{else}
+	er
+{/if}
+---
+{if "false"}
+	"false"
+{else}
+	er
+{/if}
+---
+{$b = "{isEmptyStr s='abc'}"}
+{if $b}
+	'abc' is not empty
+{else}
+	er
+{/if}
+---
+{$b = "{isEmptyStr s=''}"}
+{if $b}
+	now empty!
+{else}
+	er
+{/if}
+---
+{$a = 'aaa'}
+t:[{$a == 'aaa'}]		  		//1
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{$b = "{isEmptyStr s='abc'}"}
+{if $b}
+	'abc' is not empty
+{else}
+	er
+{/if}
+
+{$b = "{isEmptyStr s=''}"}
+{if $b}
+	now empty!
+{else}
+	er
+{/if}
+
+{$a = 'aaa'}
+t:[{$a == 'aaa'}]		  		//1
+
+f:[{$a != 'aaa'}]		  		//empty string
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{if "{for $ccc=1 to 7}{$ccc}{/for}" == '1234567'}
+	1234567
+{else}
+	no 1234567
+{/if}
+---
+{if {isEmptyStr s=""}}
+	code2
+{else}
+	no code2
+{/if}
+---
+{if {sayHello to='world!'} == 'Hello world!'}
+	code3
+{else}
+	no code3
+{/if}
+---
+{if {sayHello to='world!'} == 'Hello world!' && "{for $ccc=1 to 7}{$ccc}{/for}" == '1234567' && $foo|replace:$foo:'ZZZ' == 'ZZZ'}
+	OK
+{else}
+	err
+{/if}
+>>> data.json
+{"foo":"bar"}
+---
+{if true xor false}
+	OK
+{else}
+	err
+{/if}
+---
+{if true XOR $foo}
+	err
+{else}
+	OK
+{/if}
+>>> data.json
+{"foo":"bar"}
+---
+{if nullVar XOR false}
+	err
+{else}
+	OK
+{/if}
+---
+{if 02 eq 2}
+	OK
+{else}
+	err
+{/if}
+---
+aEmpty is {if $aEmpty} not empty {else} empty {/if}
+>>> data.json
+{"aEmpty":[]}
+---
+a is {if $a} not empty {else} empty {/if}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+oEmpty is {if $oEmpty} not empty {else} empty {/if}
+>>> data.json
+{"oEmpty":[]}
+---
+ob is {if $ob} not empty {else} empty {/if}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{if $falseVar === 0}
+	err
+{else}
+	OK
+{/if}
+>>> data.json
+{"falseVar":false}
+---
+{if $falseVar} not now {else if $trueVar} YES {else} not again {/if}
+>>> data.json
+{"trueVar":true,"falseVar":false}
+---
+{if strayNoArgs() && false} err if strayNoArgs() && false {else} OK {/if}
+{if strayReturnTrue() && false} err if strayReturnTrue() && false {else} OK {/if}
+{if strayReturnTrue()} OK {else} strayReturnTrue() returned false {/if}
+{if strayReturnFalse()} strayReturnFalse() returned true {else} OK {/if}
+---
+{insert name='testInsert' a=$foo abcd='abcd'}
+[{$insertResult}]
+>>> data.json
+{"foo":"bar"}
+---
+{insert 'testInsert' a=$foo|upper b="$foo" assign='zzzzz'}-
+[{$zzzzz}]
+>>> data.json
+{"foo":"bar"}
+---
+-{literal}-
+text
+
+{$abc} {foreach}
+
+{/if}
+
+text
+{/literal}-
+---
+{mailto address='bill.gates@microsoft.com' text='Bill Jates!'}
+---
+{mailto address='bill.gates@microsoft.com' cc='steve.jobs@apple.com' bcc='larry.page@google.com' subject='Hello!' newsgroups='aaaa,bbb' followupto='another@mail.com'}
+---
+{mailto address='bill.gates@microsoft.com' bcc='larry!page@google.com' extra='class="email"    id="myMail"'}
+---
+{mailto address='bill.gates@microsoft.com' text='Hello!' encode=hex}
+---
+{$height=4}
+{$width=5}
+---
+{math equation="x + y" x=$height y=$width}
+>>> settings.json
+{"modes":["off"],"twig":"0"}
+---
+{math 
+   equation="height * width / division"
+   height=10
+   width=20
+   division=10
+   assign='mathRes'
+   format='|%d|'}
+---
+[{$mathRes}]
+---
+{$x = -1}
+{math equation="abs(x)" x=$x}
+---
+{$x = 3.14}
+{math equation="ceil(x)" x=$x}
+---
+{$x = 200}
+{math equation="round(cos(x))" x=$x}
+---
+{math equation='round(pi())'}
+---
+{"foo"|upper}
+{"it\"s O\"K for double quotes"|upper}
+{'foo'|upper}
+{'it\'s O\'K for single quotes'|upper}
+{$foo|upper}
+{$ob.prop2.txt|upper}
+{$ob['prop2']['txt']|upper}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{strayFunc($foo|upper,'THIS SHOULD BE IN \'LOWER\' CASE'|lower)} -
+>>> data.json
+{"foo":"bar"}
+---
+{strayFunc("this should be in \"upper\" case"|upper,$foo|lower)} -
+>>> data.json
+{"foo":"bar"}
+---
+{$onlyNumbers=123456789}
+{$onlyNumbers|upper}
+---
+Long text contains [{$long_text|count_paragraphs}] paragraphs
+{$onlyNumbers} has {$onlyNumbers|count_paragraphs} paragraphs
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+Long text contains [{$long_text|count_sentences}] sentences
+{$onlyNumbers} has {$onlyNumbers|count_sentences} sentences
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+single word has {'one'|count_words} words
+Long text words [{$long_text|count_words}] words
+{$onlyNumbers} has [{$onlyNumbers|count_words}] words
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+Long text words [{$long_text|count_characters}] characters
+{$onlyNumbers} has [{$onlyNumbers|count_characters}] characters
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+Long text words [{$long_text|count_characters:true}] characters with whitespaces
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+Long text with line breaks converted to BRs [{$long_text|nl2br}]
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+{$onlyNumbers|nl2br} {'123456789'|nl2br}
+>>> settings.json
+{"modes":["off","raw"]}
+---
+{"should remain lower"|upper|lower}
+---
+{"MUST REMAIN UPPER"|upper|lower|upper|lower|upper}
+{$onlyNumbers|lower}
+---
+[{'spacifyme'|spacify}]
+[{'spacifyme'|spacify:"^^"}]
+[{'spacifyme with underscores'|spacify:"_"|upper}]
+---
+{"next x-men film, x3, delayed last7"|capitalize}
+{"next x-men film, x3, delayed last7"|capitalize:true}
+---
+{"1st num8er 3x 3zz 3numbers1n1word"|capitalize:true}	{*"3numbers1n1word"|capitalize  - Smarty renders this capitalized, bug?*}
+---
+{strayFunc($long_text|capitalize:false|spacify:"_",'word with num8ers so! try@ ot#er s%mbols aa^bb cc&dd eee*f (parentheses)'|capitalize:false)} -
+{strayFunc($long_text|capitalize:false|spacify:"_",'word with num8ers so! try@ ot#er s%mbols aa^bb cc&dd eee*f (parentheses)'|capitalize:true)} -
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+{$onlyNumbers|spacify:'|'}
+---
+{$onlyNumbers|capitalize}
+---
+{$foo|cat:' yesterday.'|cat:"add another"|cat}
+{$onlyNumbers|cat:'-digits'|cat:'777'} {7|cat:'- is a lucky number'} {'123'|cat:456}
+>>> data.json
+{"foo":"bar"}
+---
+{$foo|default:'no value'}
+{$nullVar|default:'this variable is null'}
+{$sEmpty|default:'empty string'}
+{'abc'|default:'def'}
+{"abc"|default:"def"}
+{$noSuchVal|default:'no such value'}
+{$ob.prop7|default:'no such property'}
+{$onlyNumbers|default:'no'}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"sEmpty":"","nullVar":null}
+---
+{$long_text|indent:4:'-'}
+{$foo|indent:2:'-'}
+{$onlyNumbers|indent:2:'-'}
+>>> data.json
+{"foo":"bar","long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+{$foo|regex_replace:'/b/':'z'}
+{'Abcdef abcdefabcAbc'|regex_replace:'/abc/i':'ZZZ'}
+{$long_text|regex_replace:'/\\s/':'_'}
+{$ob.prop2.num|regex_replace:'/\\d/':'X'}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+{$foo|replace:'b':'z'}
+{$long_text|replace:'sentence':'short sentence'}
+{$t = 'abc|def:ghi'}
+{$t|replace:'abc|d':'abc:d'}
+{'abcd\'|abcd'|replace:'d':'x'}
+{'$fake|replace:f:c'}
+{'aaaaaa'|replace:'a':'z'}
+>>> data.json
+{"foo":"bar","long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+{$long_text|strip}
+{$long_text|strip:'-'}
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+{'Woman Gets <font face="helvetica">New Kidney</font> from Dad she Hasn\'t Seen in <b>years</b>.'|strip_tags}
+{'Woman Gets <font face="helvetica">New Kidney</font> from Dad she Hasn\'t Seen in <b>years</b>.'|strip_tags:false}
+---
+{$long_text|truncate:10:"---":true}
+{'Two Sisters Reunite after Eighteen Years at Checkout Counter.'|truncate:30}
+{'Two Sisters Reunite after Eighteen Years at Checkout Counter.'|truncate:30:""}
+{'Two Sisters Reunite after Eighteen Years at Checkout Counter.'|truncate:30:"":true}
+{'Two Sisters Reunite after Eighteen Years at Checkout Counter.'|truncate:30:"---":true}
+{'Two Sisters Reunite after Eighteen Years at Checkout Counter.'|truncate:30:"..":true:true}
+{'Two Sisters Reunite after Eighteen Years at Checkout Counter.'|truncate:30:".":true:true}
+{$long_text|truncate:14:"...":true:true}
+{'aaaa'|truncate:3:".....":true}
+{$long_text|truncate:10}
+{$onlyNumbers|truncate:3}
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+{'Two Sisters Reunite after Eighteen Years at Checkout Counter.'|wordwrap:10:"|\n"}
+{$long_text|wordwrap:20}
+-
+{$verylongtxt = 'Smarty is a template engine for PHP. More specifically, it facilitates a manageable way to separate application logic and content from its presentation. This is best described in a situation where the application programmer and the template designer play different roles, or in most cases are not the same person.'}
+{$verylongtxt|wordwrap:40:'ZZZ'}
+>>> data.json
+{"long_text":"\nfirst paragraph. Second sentence. \nNext paragraph. AAAAA.    Third sentence \n\n\n Third paragraph\n"}
+---
+{$verylongtxt|wordwrap:40:"\n"}
+---
+{$verylongtxt|wordwrap:40:"\n":true}
+---
+{$vlword = 'A very long woooooooooooord.'}
+[{$vlword|wordwrap:8:"\n":false}]
+[{$vlword|wordwrap:8:"\n":true}]
+{$onlyNumbers|wordwrap}
+---
+{strayFunc('b','ar')|replace:'b,ar':'bar'|replace:'bar':'zar'}
+{strayNoArgs()|replace:'bar':'zar'}
+{strayNoArgs()|replace:strayNoArgs():'zar'}
+---
+{'&"\'<>'|escape}
+{'<b>"te&xt"</b>'|escape:html:''}
+{'<b>"double&encode"</b>'|escape:html:'':true}
+{"<b>'no double&encode'</b>"|escape:html:'':0}
+>>> settings.json
+{"modes":["off","raw"]}
+---
+{$verylongtxt|count}
+{$arr = ['a','b','c']}
+{$arr|count}
+{$pers = ['name'=>['first'=>'John','last'=>'Doe'],'age'=>36]}
+{$pers|count}
+{$pers|count:1}
+---
+{$num|string_format:"[%d]"}
+>>> data.json
+{"num":7}
+---
+{$number = 23.5787446}
+{$number}
+{$number|string_format:"%.2f"}
+{$number|string_format:"%d"}
+{5|string_format:"[%d]"}
+---
+{*'&\'<>'|escape:htmlall*} {* &amp;&#039;&lt;&gt; vs &amp;&#39;&lt;&gt;*}
+{'<b>text_to_replace</b>'|replace:'text_to_replace':'replaced'|escape:htmlall}
+---
+{'url&#$_ -+='|escape:url}
+---
+{'abcd/url&#$_ -+=/efgh'|escape:urlpathinfo}
+---
+{"ab'cd"|escape:quotes}
+{"ab\'cd"|escape:quotes}
+{"'ab'cd'"|escape:'quotes'}
+{"\'ab\'cd\'"|escape:'quotes'}
+---
+{"abcdef67832*@%^%&^"|escape:hex}
+---
+{"abcdef67832*@%^%&^"|escape:hexentity}
+---
+{"abcdef67832*@%^%&^"|escape:decentity}
+---
+{"<a\"b'c/>"|escape:javascript}
+---
+{'billgates@microsoft.com, stevejobs@apple.com'|escape:mail}
+---
+{$time = 1314697269}
+{$time|date_format}
+{$time|date_format:"%D"}
+{$config = "%A, %B %e, %Y"}
+{$time|date_format:$config}
+{*$time|date_format:'%I:%M %p'*}  {*01:41 vs 12:41*}
+{*$time|date_format:'%H:%M:%S'*}  {*13:41:09 vs 12:41:09*}
+{"6/3/1976"|date_format:'%A, %B %e, %Y'}
+{"6/3/1976 13:13:13"|date_format:'%H:%M %A, %B %e, %Y'}
+{"19760603131313"|date_format:'%H:%M %A, %B %e, %Y'}	//mysql timestamp format of YYYYMMDDHHMMSS
+{$nullVar|date_format:'%H:%M %A, %B %e, %Y'}
+>>> data.json
+{"nullVar":null}
+---
+---------- escape HTML --------------------
+[{$escapeHtml}]
+
+>>> data.json
+{}
+---
+{sayHello} -
+{sayHello to='Everybody'}-
+---
+{replaceStr from=' ' to='_'}all whitespaces will be relaced{/replaceStr} -
+---
+[{testRepeat hide=true}test{/testRepeat} ]
+---
+[{testRepeat}test{/testRepeat} ]
+---
+{replaceStr from='bar' to='zar'}
+	{$foo}
+{/replaceStr}
+>>> data.json
+{"foo":"bar"}
+---
+{ldelim}test{rdelim}-
+{ldelim}test2{rdelim}-
+{ldelim}|{$ob.prop1}|{rdelim}-
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$smarty.ldelim}$foo{$smarty.rdelim}
+>>> data.json
+{"foo":"bar"}
+---
+---------- escape parsing results --------------------
+[{$escapeParse}]
+---
+{section name='sectionTest' loop=$o max=3}
+	{$o[sectionTest]}
+{/section}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{if $smarty.section.sectionTest.show}
+  the section was shown.
+{/if}
+---
+{section name='sectionTest' loop=$o}
+	{$o[sectionTest]}
+{/section}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{section name='sectionTest' loop=$o start=2 step=-1 show=true}
+	{$o[sectionTest]}
+{sectionelse}
+	no section
+{/section}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{section name='st' loop=$a start=3 step=2}
+	{$a[st]}
+{sectionelse}
+	no section
+{/section}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{section name='st' loop=$a start=-3 step=-2}
+	{$a[st]}
+{sectionelse}
+	no section
+{/section}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{section name='sectionTest' loop=$o start=2 step=-1 show=false}
+	{$o[sectionTest]}
+{/section}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{if !$smarty.section.sectionTest.show}
+  the section was NOT shown.
+{/if}
+---
+{section name='sectionTest' loop=$o start=2 step=-1 show=false}
+	{$o[sectionTest]}
+{sectionelse}
+	show == false
+{/section}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{section name='sectionTest' loop=$aEmpty start=2 step=-1}
+	{$o[sectionTest]}
+{sectionelse}
+	empty array
+{/section}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"],"aEmpty":[]}
+---
+{section name='sectionTest' loop=10 step=2}
+	|
+{/section}
+---
+{section name='sectionTest' loop=10 start=2 step=2 show=true}
+  |
+{/section}
+---
+{section name='sectionTest' loop=10 start=2 step=2 show=true max=2}
+	|
+{/section}
+---
+{section name='sectionTest' loop=10 start=-2 step=-1 show=true}
+	|
+{/section}
+---
+{section name='st1' loop=$o}
+	st1.index: {$smarty.section.st1.index}
+
+	st1.index_prev: {$smarty.section.st1.index_prev}
+
+	st1.index_next: {$smarty.section.st1.index_next}
+
+	st1.iteration: {$smarty.section.st1.iteration}
+
+	{if $smarty.section.st1.first}
+		st1.first
+	{/if}
+
+	{if $smarty.section.st1.last}
+		st1.last
+	{/if}
+
+	st1.rownum: {$smarty.section.st1.rownum}
+
+	st1.loop: {$smarty.section.st1.loop}
+
+	st1.total: {$smarty.section.st1.total}
+
+{/section}
+>>> data.json
+{"o":["0","1","2","3","4","5","6","7","8","9"]}
+---
+st1.total: {$smarty.section.st1.total}
+---
+-------------------------------------------
+{$numbers = ['1', '2', '3', '4', '5']}
+{section num loop=$numbers}
+	{if $numbers[num] == '2'}
+		skip 2
+		{continue}
+	{/if}
+	{if $numbers[num] == '4'}
+		last 4
+		{break}
+	{/if}
+	[{$numbers[num]}]
+{/section}
+---
+-------------------------------------------
+-{*  error in smarty
+{section name='sectionTest' loop=10 start=2 step=2 show=true}
+  |
+{/section}
+{if $smarty.section}
+	{$smarty.section.sectionTest.loop}
+{else}
+	{$sectionTest@loop}
+{/if}
+*}-
+
+>>> data.json
+{}
+---
+{$foo}
+{setfilter replace:'bar':'zar'|replace:'zar':'gar'}-
+	[{$foo}] [{'bar'}] [{strayNoArgs()}] [{$foo nofilter}] [{strayNoArgs()  nofilter}]
+	[{setfilter replace:'bar':'2nd'} [{$foo}] {/setfilter}]
+-{/setfilter}{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{strip}
+---
+{/strip}-
+---
+{if $ob.prop2.bool_true}
+	true
+
+{/if}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{/strip}
+---
+{strip}
+<table border='0'>
+ <tr>
+  <td>
+   <a href="">
+    <font color="red">This is a test</font>
+   </a>
+  </td>
+ </tr>
+</table>
+{/strip}
+---
+[{textformat indent=3 indent_first=5 indent_char='.'}
+Smarty is a template engine for PHP. More specifically, it facilitates a manageable way to separate application logic and content from its presentation. 
+This is best described in a situation where the application programmer and the template designer play different roles, or in most cases are not the same person.
+{/textformat}]
+---
+[{textformat indent=3 indent_first=5 indent_char='.'  wrap=40 wrap_char="\n<br>"}Smarty is a template engine for PHP. More specifically, it facilitates a manageable way to separate application logic and content from its presentation. 
+This is best described in a situation where the application programmer and the template designer play different roles, or in most cases are not the same person.{/textformat}]
+---
+{textformat assign='txt' wrap_char=' Z ' indent=1 indent_char='_'}Smarty is a template engine for PHP. More specifically, it facilitates a manageable way to separate application logic and content from its presentation. 
+This is best described in a situation where the application programmer and the template designer play different roles, or in most cases are not the same person.{/textformat}-
+---
+[{$txt}]
+---
+{textformat style=email}
+Smarty is a template engine for PHP. More specifically, it facilitates a manageable way to separate application logic and content from its presentation. 
+This is best described in a situation where the application programmer and the template designer play different roles, or in most cases are not the same person.
+{/textformat}
+---
+{textformat indent=3}1234{/textformat}
+---
+{$numbers=12345}
+{textformat indent=3}{$numbers}{/textformat}
+---
+{$foo}
+{$a[4]}
+{$ob.prop1}
+-{nocache}
+	{$a2[1].baz}
+
+	{$foo|replace:"bar":"|bar:"}
+
+	{'abcdef'}
+
+	{$zzz = "text value"}
+	{$zzz}
+
+	{$zzz = 'new text value'}
+	{$zzz}
+
+	{$zzz = $noVal|default:'empty'|upper}
+	{$zzz}
+
+	{'abcdef'}
+{/nocache}
+>>> data.json
+{"foo":"bar","a":["0","1","2","3","4","5","6","7","8","9"],"a2":["0",{"baz":"baz"}],"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$ob['prop3'] = 'prop value'}
+{$ob.prop3}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$ob.propNew = 'new prop value'}
+{$ob.propNew}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$ob.prop2.yyy = 'multidimensional (object exists)'}
+{$ob.prop2.yyy}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$ob['with space'] = 'with space'}
+{$ob['with space']}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$ob['with | symbol:'] = 'with | symbol:'}
+$ob['with | symbol:']
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$aaa = '$bbb'}
+---
+{$aaa}
+---
+{$test_with_code = $foo}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{$test_with_code = '$foo'}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{$test_with_code = '{$foo}'}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{$test_with_code = "{$foo}"}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{$test_with_code = "{$foo} + '123'"}
+{$test_with_code}
+>>> data.json
+{"foo":"bar"}
+---
+{$test_with_code = '{for $z=1 to 5}[{$z}]{/for}'}
+{$test_with_code}
+---
+{$test_with_code = "{for $z=1 to 5}[{$z}]{/for}"}
+{$test_with_code}{strayFunc('abc','def')}-
+---
+{$test_with_code={sayHello to='whole world'}}
+{$test_with_code}
+---
+{strayFunc($ob.prop2.txt,$foo)}-
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$textWithTags = 'Woman Gets <font face="helvetica">New Kidney</font> from Dad she Hasn\'t Seen in <b>years</b>.'}
+{$textWithTags}
+---
+{$textWithTags = "double \"quotes\" inside"}
+{$textWithTags}
+---
+{strayFunc($ob.prop2['txt'],$foo)} -
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+--------------------adding to array-------------------------
+{$a[] = 'zzz'}
+{$a[10]}
+{$a[].ttt = 'vvvvv'}
+{$a[11].ttt}
+---------------------------------------------
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"]}
+---
+{$u="something" scope=parent nocache}
+{$u}
+---
+{$u = $ob.prop2.yyy|replace:"(":'['|replace:')':"]"|upper scope="global" nocache}
+{$u}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{'test $foo'}
+{{$foo}}
+>>> data.json
+{"foo":"bar"}
+---
+{"$foo {for $i=0 to 5}$i{/for}"}
+>>> data.json
+{"foo":"bar"}
+---
+{$num+7}
+>>> data.json
+{"num":7}
+---
+[{$num+1 == 8 && ($num < 8 || $num > 100) && 'abcdef'|count_characters == 6}]
+>>> data.json
+{"num":7}
+---
+{"test $foo {$foo}"}
+{$foo|replace:'bar':$foo|upper}
+{"$foo {$foo|upper}"}
+{"before {for $c=1 to 7}|{$c}|{/for} after"}
+{strayFunc("$foo {$foo} ",  $foo|upper)}
+>>> data.json
+{"foo":"bar"}
+---
+{$x = 10}
+{$y = 20}
+{$x+$y}
+{$x + $y}
+{$z = $x + $y}
+{$z}
+---
+{$z = $foo|count_characters + 'abcdef'|count_characters + $x / 5 scope=root nocache}
+{$z}
+>>> data.json
+{"foo":"bar"}
+---
+{$w = ($foo|count_characters + 'abcdef'|count_characters) + $x/5 nocache}
+{$w} //==11
+>>> data.json
+{"foo":"bar"}
+---
+{(($foo|count_characters + 'abcdef'|count_characters)-7) + $x/5}
+>>> data.json
+{"foo":"bar"}
+---
+{function name='retX'}{$x}{/function}|
+{(($foo|count_characters + 'abcdef'|count_characters)-{retX x=7}) + $x/5}
+>>> data.json
+{"foo":"bar"}
+---
+{$y + "12"|replace:2:5}
+---
+{strayFunc('a','b')|upper}
+---
+{strayFunc('a','b')|upper|replace:',':':'}
+---
+{"{sayHello to='everybody'}|upper"}		//modifier is NOT applied!
+---
+{{sayHello to='everybody'}|upper|replace:'EVERYBODY':$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{$aaa = ['abcd',$foo,"{$foo|upper}"]}
+{$aaa[0]}
+{$aaa[2]}
+>>> data.json
+{"foo":"bar"}
+---
+{$aaa = ['y'=>'yellow','b'=>'blue']}
+{$aaa.y} {$aaa.b}
+---
+{$aaa = [y=>'yellow',b=>'blue']}
+{$aaa.y} {$aaa.b}
+---
+{$aaa = ["y"=>"[$foo]","b\"b"=>$foo|upper,"{$foo|upper}"]}
+{$aaa.y} {$aaa['b"b']} {$aaa[0]}
+>>> data.json
+{"foo":"bar"}
+---
+{"[`$ob.prop2.txt`]"}
+{"`{$foo} code here|upper`"} 
+{"[`$foo|replace:b:z`]"} 
+{"[`$num + 3`]"}
+{"[`{sayHello to='world'}`]"}
+>>> data.json
+{"foo":"bar","ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}},"num":7}
+---
+{$pr = 'prop1'}
+{$ob.$pr}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$propName = 'txt'}
+{$ob.prop2[$propName]}
+{$ob.prop2.$propName}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$prop1Name = 'PROP1'}
+{$ob[$prop1Name|lower]}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$a[$num+2-1]}
+>>> data.json
+{"a":["0","1","2","3","4","5","6","7","8","9"],"num":7}
+---
+{$ob.prop2.zzz.yyy = 'yyy'}
+{$ob.prop2.zzz.yyy}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$ob['prop2']['zzz']["yyy"] = 'new val'}
+{$ob.prop2.zzz.yyy}
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{$ob.NEWPROP = 'TEST!'}
+{$NewPropName = 'neyprop'}
+[{$ob[{$NewPropName|upper|replace:'Y':'W'}]}]
+>>> data.json
+{"ob":{"prop1":"prop1","prop2":{"txt":"txt","num":777,"bool_true":true}}}
+---
+{70|replace:7:8 + 1}
+---
+{$object->hello}
+{$object->myhello('call member func PHP style')}
+{$object->obData.ob1}
+{$object->obData.ob2.value}
+{$object 
+	-> 
+obData.ob2.value}
+---
+{$y=0}
+{$y++}
+{$y++}
+---
+{$x=1}
+{$x++}
+{$x++}
+---
+{$sss = '77777777777777777777'}
+{$sss}
+---
+NULL is [{$nullVar}]
+>>> data.json
+{"nullVar":null}
+---
+{$num = 10}
+>>> data.json
+{"num":7}
+---
+{while $num > 0}
+	|
+   {$num--}
+
+	{if $num == 3}
+		last 3
+		{break}
+	{/if}
+
+	{if $num == 7}
+		skip 7
+		{continue}
+	{/if}
+   ===
+{/while}
+>>> data.json
+{"num":7}
+---
+{$nnn = 5}
+{while $nnn-->=0}
+   [{$nnn}]
+{/while}
+---
+{config_load file="test.conf" section=Customer}-
+{#pageTitle#}
+{$smarty.config.pageTitle}
+------------------------------------------------------------
+>>> test.conf
+#this is config file comment
+
+# global variables
+pageTitle = "Main Menu"  
+bodyBgColor = #000000
+tableBgColor = #000000
+rowBgColor = "#00ff00"               
+
+abcdef	= """ewqfqwef"
+efqwefewq
+"""
+
+
+
+   [Customer]
+pageTitle = "Customer Info"
+
+[Login]
+pageTitle = "Login"
+focus = "username"
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+# hidden section  doen't get read
+[.Database]
+host=my.example.com
+db=ADDRESSBOOK
+user=php-user
+pass=foobar
+
+#Values of config file variables can be in quotes, but not necessary.
+#You can use either single or double quotes.
+#If you have a value that spans more than one line, enclose the entire value with triple quotes ("""). 
+#You can put comments into config files by any syntax that is not a valid config file syntax. We recommend using a # (hash) at the beginning of the line. 
+#Section names can be arbitrary strings not containing [ or ] symbols.
+#.configLoad(string file,  string section); - always global in scope. 
+
+>>> data.json
+{}
+---
+{config_load "test.conf" 'Login'}
+>>> test.conf
+#this is config file comment
+
+# global variables
+pageTitle = "Main Menu"  
+bodyBgColor = #000000
+tableBgColor = #000000
+rowBgColor = "#00ff00"               
+
+abcdef	= """ewqfqwef"
+efqwefewq
+"""
+
+
+
+   [Customer]
+pageTitle = "Customer Info"
+
+[Login]
+pageTitle = "Login"
+focus = "username"
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+# hidden section  doen't get read
+[.Database]
+host=my.example.com
+db=ADDRESSBOOK
+user=php-user
+pass=foobar
+
+#Values of config file variables can be in quotes, but not necessary.
+#You can use either single or double quotes.
+#If you have a value that spans more than one line, enclose the entire value with triple quotes ("""). 
+#You can put comments into config files by any syntax that is not a valid config file syntax. We recommend using a # (hash) at the beginning of the line. 
+#Section names can be arbitrary strings not containing [ or ] symbols.
+#.configLoad(string file,  string section); - always global in scope. 
+
+>>> data.json
+{}
+---
+{function testX}[{$x}]{/function}
+>>> test.conf
+#this is config file comment
+
+# global variables
+pageTitle = "Main Menu"  
+bodyBgColor = #000000
+tableBgColor = #000000
+rowBgColor = "#00ff00"               
+
+abcdef	= """ewqfqwef"
+efqwefewq
+"""
+
+
+
+   [Customer]
+pageTitle = "Customer Info"
+
+[Login]
+pageTitle = "Login"
+focus = "username"
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+# hidden section  doen't get read
+[.Database]
+host=my.example.com
+db=ADDRESSBOOK
+user=php-user
+pass=foobar
+
+#Values of config file variables can be in quotes, but not necessary.
+#You can use either single or double quotes.
+#If you have a value that spans more than one line, enclose the entire value with triple quotes ("""). 
+#You can put comments into config files by any syntax that is not a valid config file syntax. We recommend using a # (hash) at the beginning of the line. 
+#Section names can be arbitrary strings not containing [ or ] symbols.
+#.configLoad(string file,  string section); - always global in scope. 
+
+>>> data.json
+{}
+---
+{config_load file="test.conf" section=Customer}-
+{#pageTitle#}
+{$smarty.config.pageTitle}
+------------------------------------------------------------
+
+{config_load "test.conf" 'Login'}
+
+{function testX}[{$x}]{/function}
+
+{testX x=#pageTitle#}
+{testX x='#pageTitle#'}
+{testX x="#pageTitle#"}
+{testX x="{#pageTitle#}"}
+{testX x={#pageTitle#}}
+>>> test.conf
+#this is config file comment
+
+# global variables
+pageTitle = "Main Menu"  
+bodyBgColor = #000000
+tableBgColor = #000000
+rowBgColor = "#00ff00"               
+
+abcdef	= """ewqfqwef"
+efqwefewq
+"""
+
+
+
+   [Customer]
+pageTitle = "Customer Info"
+
+[Login]
+pageTitle = "Login"
+focus = "username"
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+# hidden section  doen't get read
+[.Database]
+host=my.example.com
+db=ADDRESSBOOK
+user=php-user
+pass=foobar
+
+#Values of config file variables can be in quotes, but not necessary.
+#You can use either single or double quotes.
+#If you have a value that spans more than one line, enclose the entire value with triple quotes ("""). 
+#You can put comments into config files by any syntax that is not a valid config file syntax. We recommend using a # (hash) at the beginning of the line. 
+#Section names can be arbitrary strings not containing [ or ] symbols.
+#.configLoad(string file,  string section); - always global in scope. 
+
+>>> data.json
+{}
+---
+{config_load file="test.conf" section=Customer}-
+{#pageTitle#}
+{$smarty.config.pageTitle}
+------------------------------------------------------------
+
+{config_load "test.conf" 'Login'}
+
+{function testX}[{$x}]{/function}
+
+[{#abcdef#}]
+>>> test.conf
+#this is config file comment
+
+# global variables
+pageTitle = "Main Menu"  
+bodyBgColor = #000000
+tableBgColor = #000000
+rowBgColor = "#00ff00"               
+
+abcdef	= """ewqfqwef"
+efqwefewq
+"""
+
+
+
+   [Customer]
+pageTitle = "Customer Info"
+
+[Login]
+pageTitle = "Login"
+focus = "username"
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+# hidden section  doen't get read
+[.Database]
+host=my.example.com
+db=ADDRESSBOOK
+user=php-user
+pass=foobar
+
+#Values of config file variables can be in quotes, but not necessary.
+#You can use either single or double quotes.
+#If you have a value that spans more than one line, enclose the entire value with triple quotes ("""). 
+#You can put comments into config files by any syntax that is not a valid config file syntax. We recommend using a # (hash) at the beginning of the line. 
+#Section names can be arbitrary strings not containing [ or ] symbols.
+#.configLoad(string file,  string section); - always global in scope. 
+
+>>> data.json
+{}
+---
+{#abcdef#|upper|replace:'efqwefewq':'zzz'}
+>>> test.conf
+#this is config file comment
+
+# global variables
+pageTitle = "Main Menu"  
+bodyBgColor = #000000
+tableBgColor = #000000
+rowBgColor = "#00ff00"               
+
+abcdef	= """ewqfqwef"
+efqwefewq
+"""
+
+
+
+   [Customer]
+pageTitle = "Customer Info"
+
+[Login]
+pageTitle = "Login"
+focus = "username"
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+# hidden section  doen't get read
+[.Database]
+host=my.example.com
+db=ADDRESSBOOK
+user=php-user
+pass=foobar
+
+#Values of config file variables can be in quotes, but not necessary.
+#You can use either single or double quotes.
+#If you have a value that spans more than one line, enclose the entire value with triple quotes ("""). 
+#You can put comments into config files by any syntax that is not a valid config file syntax. We recommend using a # (hash) at the beginning of the line. 
+#Section names can be arbitrary strings not containing [ or ] symbols.
+#.configLoad(string file,  string section); - always global in scope. 
+
+>>> data.json
+{}
+---
+{config_load "test.conf" '.Database'}-
+>>> test.conf
+#this is config file comment
+
+# global variables
+pageTitle = "Main Menu"  
+bodyBgColor = #000000
+tableBgColor = #000000
+rowBgColor = "#00ff00"               
+
+abcdef	= """ewqfqwef"
+efqwefewq
+"""
+
+
+
+   [Customer]
+pageTitle = "Customer Info"
+
+[Login]
+pageTitle = "Login"
+focus = "username"
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+# hidden section  doen't get read
+[.Database]
+host=my.example.com
+db=ADDRESSBOOK
+user=php-user
+pass=foobar
+
+#Values of config file variables can be in quotes, but not necessary.
+#You can use either single or double quotes.
+#If you have a value that spans more than one line, enclose the entire value with triple quotes ("""). 
+#You can put comments into config files by any syntax that is not a valid config file syntax. We recommend using a # (hash) at the beginning of the line. 
+#Section names can be arbitrary strings not containing [ or ] symbols.
+#.configLoad(string file,  string section); - always global in scope. 
+
+>>> data.json
+{}
+---
+{#host#|default:'no host'}
+>>> test.conf
+#this is config file comment
+
+# global variables
+pageTitle = "Main Menu"  
+bodyBgColor = #000000
+tableBgColor = #000000
+rowBgColor = "#00ff00"               
+
+abcdef	= """ewqfqwef"
+efqwefewq
+"""
+
+
+
+   [Customer]
+pageTitle = "Customer Info"
+
+[Login]
+pageTitle = "Login"
+focus = "username"
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+# hidden section  doen't get read
+[.Database]
+host=my.example.com
+db=ADDRESSBOOK
+user=php-user
+pass=foobar
+
+#Values of config file variables can be in quotes, but not necessary.
+#You can use either single or double quotes.
+#If you have a value that spans more than one line, enclose the entire value with triple quotes ("""). 
+#You can put comments into config files by any syntax that is not a valid config file syntax. We recommend using a # (hash) at the beginning of the line. 
+#Section names can be arbitrary strings not containing [ or ] symbols.
+#.configLoad(string file,  string section); - always global in scope. 
+
+>>> data.json
+{}
+---
+{$textWithHTML}
+{'Woman Gets <font face="helvetica">New Kidney</font> from Dad she Hasn\'t Seen in <b>years</b>.'}
+>>> data.json
+{"textWithHTML":"<span style=\"color:red;\"><i><b>foo</b></i></span>"}
+---
+{$replace_me}
+{$replace_me nofilter}
+>>> data.json
+{"replace_me":"<b>text_to_replace</b>"}
+---
+{setfilter replace:'replaced':'replaced twice'} {$replace_me} {/setfilter}
+>>> data.json
+{"replace_me":"<b>text_to_replace</b>"}
+---
+{$varFromIncluded='test'}
+[{$varFromIncluded}]
+>>> included2.tpl
+inluded2: [{$smarty.template}]
+
+[{$varFromIncluded}]
+---
+{$smarty.template}
+>>> included2.tpl
+inluded2: [{$smarty.template}]
+
+[{$varFromIncluded}]
+>>> settings.json
+{"modes":["off"],"twig":"case.twig"}
+---
+{$varFromIncluded='test'}
+[{$varFromIncluded}]
+
+{include 'included2.tpl'}
+>>> included2.tpl
+inluded2: [{$smarty.template}]
+
+[{$varFromIncluded}]
+>>> settings.json
+{"modes":["off"],"twig":"[test]\n\ninluded2: [included2.twig]\n\n[test]"}
+---
+{extends file="parent.tpl"} 
+ignored
+{block name="b2"}child1 2{/block}
+ignored
+{block name="hello"}child template{/block}
+{block name='b4' append}world{/block}
+{block name="title1" append}Page Title{/block}-
+{block name="title2" prepend}Page Title{/block}
+
+{block name='b6'}child1{/block}
+{* broke in Smarty 3.1.21
+{block name='b7' append} c1.7 {$smarty.block.child} {/block}
+{block name='b8' prepend} c1.8 {$smarty.block.child} {/block}
+*}
+{block name='b77'} c1.77 {$smarty.block.child} {/block}
+{block name='b88'} c1.88 {$smarty.block.child} {/block}
+{block name='b9'} [{$smarty.block.child}] {/block}
+{block name='b10'} c1.10 {/block}
+{block name="title3"}Child Title{/block}
+
+
+{block name='b5'}[{$smarty.block.parent}]{/block}
+{block name='b5.2'}[{$smarty.block.parent}]{/block}
+{block name='b5.3'}[{$smarty.block.parent}]{/block}
+{block name="title"}You will see now - {$smarty.block.parent} - here{/block}
+
+
+{block name='inblock'}c1.inblock{/block}
+
+{block name='outblock1'}({$smarty.block.parent}){/block}
+{block name='inblock1'}[{$smarty.block.parent}]{/block}
+
+
+{block name='confuse'}C[{$smarty.block.parent}]{/block}
+-{block name='withAppend' append}ccccc{/block}-
+>>> parent.tpl
+-{block name="b1"}parent 1{/block}-
+-{block name="b2"}parent 2{/block}-
+-{block name="b3" hide}parent 3{/block}-
+<h1>
+   Hello from {block name="hello"}parent template{/block}!
+</h1>
+-{block name='b4'}Hello{/block}-
+<title>{block name="title1"}Title - {/block}</title>
+<title>{block name="title2"} is my title{/block}</title>
+
+
+
+//child
+-{block name='b6'}[{$smarty.block.child}]{/block}-
+{* broke in Smarty 3.1.21
+-{block name='b7'} p7 {/block}-
+-{block name='b8'} p8 {/block}-
+*}
+-{block name='b77'} p77 {/block}-
+-{block name='b88'} p88 {/block}-
+-{block name='b9'} |{$smarty.block.child}| {/block}-
+-{block name='b10'} <{$smarty.block.child}> {/block}-
+<title>{block name="title3"}The {$smarty.block.child} was inserted here{/block}</title>
+
+
+//parent
+-{block name='b5'}parent 5{/block}-
+-{block name='b5.2'}parent 5.2{/block}-
+-{block name='b5.3'}parent 5.3{/block}-
+
+{$someBool = true}
+{block name='outblock'} 
+	[{block name='inblock'} 
+		{if $someBool}
+			/{$smarty.block.child}/
+		{/if}
+	{/block}]
+{/block}-
+<title>{block name="title4"}Parent Title{/block}</title>
+
+{block name='outblock1'} [{block name='inblock1'}pInblock1{/block}] {/block}-
+
+{block 'hide_me' hide}hide this block{/block}-
+
+
+//parent child mixed
+{*  seems like the current version of Smarty has bugs here, results of child/parent/append/prepend mix are a mess, so skip the tests
+-{block name='confuse'}P({$smarty.block.child}){/block}-
+-{block name='withAppend'}[{$smarty.block.child}]{/block}-
+*}
+
+
+
+>>> data.json
+{}
+---
+{extends "child1.tpl"} 
+ignored
+{block name='b3'}child2 3{/block}
+ignored
+
+{block name="hello"}grandchild template{/block}
+{block name='b4' prepend} whole {/block}
+
+
+{block name='b6'}child2{/block}
+{* broke in Smarty 3.1.21
+{block name='b7'} c2.7 {/block}
+{block name='b8'} c2.8 {/block}
+*}
+{block name='b77'} c2.77 {/block}
+{block name='b88'} c2.88 {/block}
+{block name='b9'} c2.9 {/block}
+{block name='b10'} c2.10 {/block}
+
+
+{block b5}<{$smarty.block.parent}>{/block}
+{block 'b5.2'}child2 5.2 {$smarty.block.parent}{/block}
+{block 'b5.3'}override all{/block}
+
+
+{block 'inblock'}c2.inblock{/block}
+
+{block name='outblock'}	
+=={$smarty.block.parent}==
+{/block}
+
+>>> child1.tpl
+{extends file="parent.tpl"} 
+ignored
+{block name="b2"}child1 2{/block}
+ignored
+{block name="hello"}child template{/block}
+{block name='b4' append}world{/block}
+{block name="title1" append}Page Title{/block}-
+{block name="title2" prepend}Page Title{/block}
+
+{block name='b6'}child1{/block}
+{* broke in Smarty 3.1.21
+{block name='b7' append} c1.7 {$smarty.block.child} {/block}
+{block name='b8' prepend} c1.8 {$smarty.block.child} {/block}
+*}
+{block name='b77'} c1.77 {$smarty.block.child} {/block}
+{block name='b88'} c1.88 {$smarty.block.child} {/block}
+{block name='b9'} [{$smarty.block.child}] {/block}
+{block name='b10'} c1.10 {/block}
+{block name="title3"}Child Title{/block}
+
+
+{block name='b5'}[{$smarty.block.parent}]{/block}
+{block name='b5.2'}[{$smarty.block.parent}]{/block}
+{block name='b5.3'}[{$smarty.block.parent}]{/block}
+{block name="title"}You will see now - {$smarty.block.parent} - here{/block}
+
+
+{block name='inblock'}c1.inblock{/block}
+
+{block name='outblock1'}({$smarty.block.parent}){/block}
+{block name='inblock1'}[{$smarty.block.parent}]{/block}
+
+
+{block name='confuse'}C[{$smarty.block.parent}]{/block}
+-{block name='withAppend' append}ccccc{/block}-
+>>> parent.tpl
+-{block name="b1"}parent 1{/block}-
+-{block name="b2"}parent 2{/block}-
+-{block name="b3" hide}parent 3{/block}-
+<h1>
+   Hello from {block name="hello"}parent template{/block}!
+</h1>
+-{block name='b4'}Hello{/block}-
+<title>{block name="title1"}Title - {/block}</title>
+<title>{block name="title2"} is my title{/block}</title>
+
+
+
+//child
+-{block name='b6'}[{$smarty.block.child}]{/block}-
+{* broke in Smarty 3.1.21
+-{block name='b7'} p7 {/block}-
+-{block name='b8'} p8 {/block}-
+*}
+-{block name='b77'} p77 {/block}-
+-{block name='b88'} p88 {/block}-
+-{block name='b9'} |{$smarty.block.child}| {/block}-
+-{block name='b10'} <{$smarty.block.child}> {/block}-
+<title>{block name="title3"}The {$smarty.block.child} was inserted here{/block}</title>
+
+
+//parent
+-{block name='b5'}parent 5{/block}-
+-{block name='b5.2'}parent 5.2{/block}-
+-{block name='b5.3'}parent 5.3{/block}-
+
+{$someBool = true}
+{block name='outblock'} 
+	[{block name='inblock'} 
+		{if $someBool}
+			/{$smarty.block.child}/
+		{/if}
+	{/block}]
+{/block}-
+<title>{block name="title4"}Parent Title{/block}</title>
+
+{block name='outblock1'} [{block name='inblock1'}pInblock1{/block}] {/block}-
+
+{block 'hide_me' hide}hide this block{/block}-
+
+
+//parent child mixed
+{*  seems like the current version of Smarty has bugs here, results of child/parent/append/prepend mix are a mess, so skip the tests
+-{block name='confuse'}P({$smarty.block.child}){/block}-
+-{block name='withAppend'}[{$smarty.block.child}]{/block}-
+*}
+
+
+
+>>> data.json
+{}

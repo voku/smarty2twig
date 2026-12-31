@@ -405,7 +405,8 @@ class SmartyTwig
         return $this;
     }
 
-    private function findConfig(string $file): string
+    /** @internal */
+    public function findConfig(string $file): string
     {
         $file = preg_replace('~^file:~', '', $file);
         foreach (array_merge([''], (array)$this->smarty->config_dir) as $dir) {
@@ -576,12 +577,16 @@ class SmartyTwig
                 }, ['needs_context' => true, 'is_safe' => ['html']]);
             }
 
-            return $lazy || function_exists($name) ? new TwigFunction($name, static function (array &$context, ...$a) use ($name) {
-                if (!function_exists($name) && SmartyTwig::plugin('function', $name)) {
+            return $lazy || function_exists($name) || self::plugin('modifier', $name) ? new TwigFunction($name, static function (array &$context, ...$a) use ($name) {
+                if (function_exists($name)) {
+                    return $name(...$a);
+                }
+                if (SmartyTwig::plugin('function', $name)) {
                     return SmartyTwigExtension::callFunction($context, $name, ...$a);
                 }
+                $cb = SmartyTwig::plugin('modifier', $name) ?? throw new SmartyTwigException("Unknown function or plugin '$name'"); // {my_modifier($x)}
 
-                return function_exists($name) ? $name(...$a) : throw new SmartyTwigException("Unknown function or plugin '$name'");
+                return $cb(...$a);
             }, ['needs_context' => true]) : false;
         });
         $twig->registerUndefinedFilterCallback(static function (string $name) use ($lazy) {
@@ -642,6 +647,8 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     /** @var array<string, array<string, mixed>> template => variables created inside of a loop, see assigned() */
     private static array $assigned = [];
     private static int $exportId = 0;
+    /** @var WeakMap<ArrayObject, true>|null config variables as they were before the running templates, see configSave() */
+    private static ?WeakMap $savedConfigs = null;
     private static array $cycles = [];
     private static array $counters = [];
 
@@ -672,14 +679,18 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             new TwigFunction('smarty_assigned', [self::class, 'assigned'], ['needs_context' => true]),
             new TwigFunction('smarty_export', [self::class, 'export']),
             new TwigFunction('smarty_import', [self::class, 'import'], ['needs_context' => true]),
+            new TwigFunction('smarty_import_start', [self::class, 'importStart'], ['needs_context' => true]),
             new TwigFunction('smarty_block_vars', [self::class, 'blockVars'], ['needs_context' => true]),
             new TwigFunction('smarty_php', static fn (string $fn, ...$args) => $fn(...$args)),
+            new TwigFunction('smarty_ref', [self::class, 'callRef'], ['needs_context' => true]),
             new TwigFunction('smarty_static', [self::class, 'callStatic']),
-            new TwigFunction('smarty_constant', static fn (string $what) => constant(self::resolveClass($what))),
+            new TwigFunction('smarty_constant', static fn (string $what, $class = null) => constant(self::resolveClass($what, $class))),
             new TwigFunction('smarty_instanceof', static fn ($o, $class) => $o instanceof $class),
             new TwigFunction('smarty_to_array', static fn ($v) => (array)$v),
             new TwigFunction('smarty_array_set', [self::class, 'arraySet']),
-            new TwigFunction('smarty_config_load', static function ($file, $section = null) { SmartyTwig::last()->configLoad($file, $section); }),
+            new TwigFunction('smarty_config_load', [self::class, 'configLoad']),
+            new TwigFunction('smarty_config_save', [self::class, 'configSave'], ['needs_context' => true]),
+            new TwigFunction('smarty_config_restore', [self::class, 'configRestore'], ['needs_context' => true]),
             new TwigFunction('smarty_section', [self::class, 'section']),
             new TwigFunction('smarty_range', [self::class, 'range']),
             new TwigFunction('smarty_forever', static function () { for ($i = 0; ; ++$i) { yield $i; } }),
@@ -784,18 +795,38 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         return self::withTemplate($context, static fn ($tpl) => $fn($params, $tpl));
     }
 
-    private static function resolveClass(string $what): string
+    private static function resolveClass(string $what, $class = null): string
     {
-        [$class, $member] = explode('::', $what, 2);
+        [$class, $member] = $class === null ? explode('::', $what, 2) : [$class, $what];
 
-        return (SmartyTwig::last()->smarty->registered['class'][$class] ?? $class) . "::$member";
+        return (is_object($class) && !$class instanceof Markup ? $class::class : SmartyTwig::last()->smarty->registered['class'][(string)$class] ?? $class) . "::$member";
     }
 
-    public static function callStatic(string $what, array $args = [])
+    /** @param object|string|null $class if it isn't part of $what */
+    public static function callStatic(string $what, array $args = [], $class = null)
     {
-        [$class, $member] = explode('::', self::resolveClass($what), 2);
+        [$class, $member] = explode('::', self::resolveClass($what, $class), 2);
 
         return $member[0] === '$' ? $class::${substr($member, 1)} : [$class, $member](...$args);
+    }
+
+    /**
+     * PHP functions which change their parameters: {if preg_match($re, $text, $match)}, {array_shift($list)}
+     *
+     * @param array<int, list<string>> $refs position of the parameter => [variable, key, ...]
+     */
+    public static function callRef(array &$context, string $fn, array $args, array $refs)
+    {
+        foreach ($refs as $i => $path) {
+            $ref = &$context;
+            foreach ($path as $key) {
+                $ref = &$ref[$key instanceof Markup ? (string)$key : $key];
+            }
+            $args[$i] = &$ref;
+            unset($ref);
+        }
+
+        return $fn(...$args);
     }
 
     /** @internal */
@@ -840,19 +871,52 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         }
     }
 
-    /** ... and pick it up after the {% include %}. */
-    public static function import(array &$context, string $self): void
+    /** ... and pick it up after the {% include %}. $keep = false: the same template, but this {include} has no scope, so forget it */
+    public static function import(array &$context, string $self, bool $keep = true): void
     {
-        $seen = $context['_smarty_import'] ?? 0;
+        $seen = $keep ? $context['_smarty_import'] ?? 0 : $context['_smarty_import_start'];
         foreach (self::$exports as $k => [$v, $from, $id]) {
             if ($id > $seen && $from !== $self) {
-                $context[$k] = $v;
-                if ($from !== null) {
+                $keep && $context[$k] = $v;
+                if ($from !== null || !$keep) {
                     unset(self::$exports[$k]);
                 }
             }
         }
         $context['_smarty_import'] = self::$exportId;
+    }
+
+    /** in front of an {% include %} without a scope: everything older still belongs to somebody else */
+    public static function importStart(array &$context): void
+    {
+        $context['_smarty_import_start'] = self::$exportId;
+    }
+
+    /** @param bool $isLocal the variables must not be visible for the template which includes this one, see configSave() */
+    public static function configLoad($file, $section = null, bool $isLocal = false): void
+    {
+        $smarty = SmartyTwig::last();
+        $smarty->configLoad($file, $section);
+        if (!$isLocal && self::$savedConfigs !== null && count(self::$savedConfigs) > 0) {
+            $loaded = SmartyTwig::parseConfig($smarty->findConfig($file), $section);
+            foreach (self::$savedConfigs as $saved => $_) {
+                $saved->exchangeArray($loaded + $saved->getArrayCopy());
+            }
+        }
+    }
+
+    /** The first line of a template with a local {config_load}. It's part of the context: recursive templates have one each, and it's gone after an exception. */
+    public static function configSave(array &$context): void
+    {
+        self::$savedConfigs ??= new WeakMap();
+        self::$savedConfigs[$context['_smarty_config'] = new ArrayObject(SmartyTwig::last()->smarty->configVars)] = true;
+    }
+
+    /** ... and the last line */
+    public static function configRestore(array &$context): void
+    {
+        SmartyTwig::last()->smarty->configVars = $context['_smarty_config']->getArrayCopy();
+        unset(self::$savedConfigs[$context['_smarty_config']], $context['_smarty_config']);
     }
 
     /** Smarty has one scope per template, Twig has one per block: remember the variables at the end of a block, get them after it. */
@@ -1031,7 +1095,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             'decentity' => implode('', array_map(static fn ($c) => '&#' . mb_ord($c) . ';', mb_str_split($s))),
             'nonstd' => implode('', array_map(static fn ($c) => mb_ord($c) >= 126 ? '&#' . mb_ord($c) . ';' : $c, mb_str_split($s))),
             'mail' => str_replace(['@', '.'], [' [AT] ', ' [DOT] '], $s),
-            'javascript' => strtr($s, ['\\' => '\\\\', "'" => "\\'", '"' => '\\"', "\r" => '\\r', "\n" => '\\n', '</' => '<\/', '<!--' => '<\!--', '<s' => '<\s', '<S' => '<\S', '`' => '\\\\`', '${' => '\\\\\\$\\{']),
+            'javascript' => strtr($s, ['\\' => '\\\\', "'" => "\\'", '"' => '\\"', "\r" => '\\r', "\n" => '\\n', '</' => '<\/', '<!--' => '<\!--', '<s' => '<\s', '<S' => '<\S', '`' => '\\`', '${' => '\\$\\{']),
             default => $s,
         };
     }
@@ -1190,6 +1254,19 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         return $pairs;
     }
 
+    private static function isPrintable($v): bool
+    {
+        return is_object($v) ? method_exists($v, '__toString') : !is_array($v);
+    }
+
+    /** the values of selected= */
+    private static function selected(array $p): array
+    {
+        $key = array_key_exists('selected', $p) ? 'selected' : 'checked';
+
+        return array_key_exists($key, $p) ? array_map(self::h(...), array_filter(is_array($p[$key]) ? $p[$key] : [$p[$key]], self::isPrintable(...))) : [];
+    }
+
     private static function arr($v): array
     {
         return $v instanceof Traversable ? iterator_to_array($v) : (array)$v;
@@ -1197,12 +1274,15 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
 
     public static function htmlOptions(array &$context, array $p): string
     {
-        $selected = array_map(self::h(...), is_array($p['selected'] ?? null) ? $p['selected'] : (isset($p['selected']) || array_key_exists('selected', $p) ? [(string)$p['selected']] : []));
+        $selected = self::selected($p);
         $class = self::h($p['class'] ?? '');
         $id = self::h($p['id'] ?? '');
         $render = static function (array $pairs, string $id, int &$idx) use (&$render, $selected, $class): string {
             $html = '';
             foreach ($pairs as [$k, $v]) {
+                if (!self::isPrintable($v) && !is_array($v)) {
+                    continue; // like Smarty
+                }
                 if (is_array($v)) {
                     $sub = 0;
                     $html .= '<optgroup label="' . self::h($k) . "\">\n" . $render(array_map(null, array_keys($v), array_values($v)), $id === '' ? '' : "$id-$idx", $sub) . "</optgroup>\n";
@@ -1238,12 +1318,16 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     private static function inputs(array &$context, array $p, string $type): ?string
     {
         $name = (string)($p['name'] ?? $type);
-        $sel = $p['selected'] ?? $p['checked'] ?? null;
-        $sel = is_array($sel) ? array_map(self::h(...), $sel) : ($sel === null ? [] : [(string)$sel]);
+        $sel = self::selected($p);
+        $sel = $type === 'radio' && count($sel) > 0 && is_array($p['selected'] ?? $p['checked'] ?? null) ? [] : $sel; // there can only be one
         $labels = (bool)($p['labels'] ?? true);
         $extra = self::extra($p, ['name', 'separator', 'escape', 'labels', 'label_ids', 'options', 'radios', 'checkboxes', 'values', 'output', 'checked', 'selected', 'assign', 'strict']);
         $out = [];
         foreach (self::pairs($p) as [$value, $label]) {
+            if (!self::isPrintable($label)) {
+                $out[] = ''; // like Smarty
+                continue;
+            }
             $id = $labels && !empty($p['label_ids']) ? self::h(preg_replace('![^\w\-\.]!u', '_', $name . '_' . $value)) : null;
             $out[] = ($labels ? ($id === null ? '<label>' : "<label for=\"$id\">") : '')
                 . "<input type=\"$type\" name=\"" . self::h($name) . ($type === 'checkbox' ? '[]' : '') . '" value="' . self::h($value) . '"'
@@ -1263,7 +1347,12 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     {
         $file = (string)($p['file'] ?? '');
         if (!isset($p['width'], $p['height'])) {
-            $size = @getimagesize($file !== '' && $file[0] === '/' ? ($p['basedir'] ?? $_SERVER['DOCUMENT_ROOT'] ?? '') . $file : $file) ?: ['', ''];
+            $size = @getimagesize($path = ($file[0] ?? '') === '/' ? ($p['basedir'] ?? $_SERVER['DOCUMENT_ROOT'] ?? '') . $file : $file);
+            if (!$size) { // Smarty prints nothing, too
+                trigger_error("html_image: unable to read '$path'");
+
+                return '';
+            }
             $p += ['width' => $size[0], 'height' => $size[1]];
         }
         $link = $p['link'] ?? $p['href'] ?? null;
@@ -1291,8 +1380,8 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         $order = ($p['hdir'] ?? 'right') === 'right' ? range(0, $n - 1) : range($n - 1, 0);
         if ($heads) {
             $html .= "<thead><tr>\n";
-            foreach ($order as $c) {
-                $html .= '<th' . $attr($p['th_attr'] ?? '', $c) . '>' . $heads[$c] . "</th>\n";
+            foreach ($order as $i => $c) {
+                $html .= '<th' . $attr($p['th_attr'] ?? '', $i) . '>' . $heads[$c] . "</th>\n";
             }
             $html .= "</tr></thead>\n";
         }
@@ -1300,9 +1389,9 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         for ($r = 0; $r < $rows; ++$r) {
             $html .= '<tr' . $attr($p['tr_attr'] ?? '', $r) . ">\n";
             $row = ($p['vdir'] ?? 'down') === 'down' ? $r : $rows - 1 - $r;
-            foreach ($order as $c) {
+            foreach ($order as $i => $c) {
                 $x = ($p['inner'] ?? 'cols') === 'rows' ? $c * $rows + $row : $row * $n + $c;
-                $html .= '<td' . $attr($p['td_attr'] ?? '', $c) . '>' . ($x < count($loop) ? $loop[$x] ?? '' : $p['trailpad'] ?? '&nbsp;') . "</td>\n";
+                $html .= '<td' . $attr($p['td_attr'] ?? '', $i) . '>' . ($x < count($loop) ? $loop[$x] ?? '' : $p['trailpad'] ?? '&nbsp;') . "</td>\n";
             }
             $html .= "</tr>\n";
         }
@@ -1400,7 +1489,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             }
         }
         if (($p['display_meridian'] ?? true) && !$is24) {
-            $parts[] = self::select($p, 'Meridian', $prefix, [['am', 'am', 'AM'], ['pm', 'pm', 'PM']], $h === null ? null : ($h < 12 ? 'am' : 'pm'));
+            $parts[] = self::select($p, 'Meridian', $prefix, [['am', 'am', 'AM'], ['pm', 'pm', 'PM']], (int)$h === 0 ? null : ($h < 12 ? 'am' : 'pm')); // nothing is selected at midnight, like in Smarty
         }
 
         return implode($p['field_separator'] ?? "\n", $parts);
