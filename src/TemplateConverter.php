@@ -846,7 +846,7 @@ final class TemplateConverter
                 return $this->c($target);
             }
         }
-        $x->p = 0;
+        $x = $this->parse($s);
         $ast = $x->expr();
         $x->match('\s+nocache\b');
         $this->done($x);
@@ -867,11 +867,19 @@ final class TemplateConverter
     private function tagElseif(string $rest): void
     {
         $f = $this->need('if');
-        $c = $this->condition($rest);
-        $f->x['pre'] = array_merge($f->x['pre'] ?? [], $this->pre); // there is no other place than in front of the {% if %}
-        $this->pre = [];
         $f->defined = []; // only in the previous branch
-        $this->mark("elseif $c");
+        $c = $this->condition($rest);
+        if (!$this->pre) {
+            $this->mark("elseif $c");
+
+            return;
+        }
+        [$pre, $this->pre] = [$this->pre, []]; // {elseif $x = foo()} is only evaluated if Smarty gets there: {% else %}{% set x = foo() %}{% if x %}
+        $this->mark('else');
+        $if = $this->push('if');
+        $if->line = $f->line;
+        $if->x = ['pre' => $pre, 'isElseif' => true];
+        $this->mark("if $c");
     }
 
     private function tagElse(SmartyExpr $x): void
@@ -1035,7 +1043,7 @@ final class TemplateConverter
 
     private function tagWhile(string $rest): void
     {
-        $this->openLoop('while', ['item' => '_', 'src' => 'smarty_forever()'], static fn () => 'for _ in smarty_forever()');
+        $f = $this->openLoop('while', ['item' => '_', 'src' => 'smarty_forever()'], static fn () => 'for _ in smarty_forever()');
         try {
             $assign = [];
             $c = $this->condition($rest, $assign); // it's evaluated inside of the Twig loop, so $foo@index is the one of the parent loop
@@ -1043,6 +1051,9 @@ final class TemplateConverter
             array_pop($this->stack);
             array_pop($this->loops);
             throw $e;
+        }
+        while (($this->pre[0][0] ?? '') === 'g') { // {while "{$i++}" < 3}: a tag in a string is only evaluated once, in front of the loop
+            $f->x['pre'][] = array_shift($this->pre);
         }
         $this->mark('if not (' . $c . ') %}{% break %}{% endif');
         array_map($this->add(...), $assign);
@@ -1724,9 +1735,14 @@ final class TemplateConverter
     {
         $a = $this->named($this->withoutNocache($x->attributes()), ['file', 'section']);
         $file = $a['file'] ?? throw new ConvertError('{config_load} without "file"');
-        $isLocal = in_array($this->literal($a['scope'] ?? null), [null, 'local'], true) && isset($this->project->localConfig[basename($this->file)]);
+        $scope = match ($this->literal($a['scope'] ?? null)) {
+            'parent', 'tpl_root' => 'parent',
+            'root', 'smarty', 'global' => 'global',
+            default => null,
+        };
+        $isLocal = $scope === null && isset($this->project->localConfig[basename($this->file)]);
         $this->hasLocalConfig = $this->hasLocalConfig || ($isLocal && !$this->isChild); // with {extends}: see Project::leaksConfig()
-        $this->mark('do smarty_config_load(' . $this->c($file) . (isset($a['section']) ? ', ' . $this->c($a['section']) : ($isLocal ? ', null' : '')) . ($isLocal ? ', true' : '') . ')', true);
+        $this->mark('do smarty_config_load(' . $this->c($file) . (isset($a['section']) ? ', ' . $this->c($a['section']) : ($scope ? ', null' : '')) . ($scope ? ", '$scope'" : '') . ')', true);
     }
 
     private function tagDebug(SmartyExpr $x): void
@@ -2038,6 +2054,9 @@ final class TemplateConverter
         if ($tag === 'block' && $import) {
             $this->blockImport($x['name'], $keepNewline);
         }
+        if ($x['isElseif'] ?? false) {
+            $this->close('if');
+        }
     }
 
     /** after {% set foo %}...{% endset %} */
@@ -2109,8 +2128,9 @@ final class TemplateConverter
         $keep($f);
         array_unshift($f->items, ['c', "{% set $name %}", 'tag', true]);
         $f->items[] = ['c', '{% endset %}', 'tag', false];
+        for ($i = 0; ($pre[$i][0] ?? '') === 'g'; ++$i);
+        array_splice($pre, $i, 0, [['g', $f]]); // Smarty does it before the $i++ of the tag
         $this->pre = $pre;
-        $this->pre[] = ['g', $f];
 
         return $name;
     }
@@ -2224,11 +2244,19 @@ final class TemplateConverter
             case 'is':
                 return $this->isTest($a);
             case 'inc': // used as a value: do it before & correct the result
-                [, $var, $op, $prefix, $later] = $a;
-                $name = $this->vname($var);
+                [, $var, $op, $prefix, $later, $isLazy] = $a;
+                [$name] = $this->variable($var);
+                if ($isLazy) { // {if $a && $i++}: Smarty does it only if $a is true
+                    $name = $var === 'loop' ? $this->wname($var) : $this->renamed[$var] ?? $var;
+                    if ($name !== $var || !in_array($var, self::RESERVED, true)) {
+                        $this->top()->assigned[$var] = true;
+                    }
+
+                    return ['smarty_inc(' . $this->str($name) . ($op === '-' ? ', -1' : '') . ')' . ($prefix ? " $op 1" : ''), $prefix ? self::ADD : self::PRIMARY];
+                }
                 $this->pre[] = ['c', '{% set ' . $this->wname($var) . " = $name $op 1 %}", 'stmt', false];
                 $this->assigned($var);
-
+                $name = $this->vname($var);
                 $diff = $later + ($prefix ? 0 : (int)"{$op}1");
 
                 return $diff === 0 ? [$name, self::PRIMARY] : [$name . ($diff > 0 ? ' - ' : ' + ') . abs($diff), self::ADD];
@@ -2337,6 +2365,13 @@ final class TemplateConverter
         [, $base, $key, $kind] = $a;
         if ($key === null) {
             throw new ConvertError('[] is only allowed in assignments');
+        }
+        if ($this->hasLazyInc($a)) { // Twig evaluates x[..] twice in x[..] ?? null
+            for ($keys = [], $t = $a; $t[0] === 'attr' && $this->hasLazyInc($t); $t = $t[1]) {
+                array_unshift($keys, $this->c($t[2] ?? ['const', 'null']));
+            }
+
+            return ['smarty_array_get(' . $this->orNull($t) . ', [' . implode(', ', $keys) . '])', self::PRIMARY];
         }
         $b = $this->p($base, self::PRIMARY);
         if ($kind === '->') {
@@ -2451,7 +2486,13 @@ final class TemplateConverter
     /** can't be undefined, so no "?? null" necessary */
     private function isSafe(array $ast): bool
     {
-        return !in_array($ast[0], ['var', 'attr', 'dynvar'], true);
+        return !in_array($ast[0], ['var', 'attr', 'dynvar'], true) || $this->hasLazyInc($ast);
+    }
+
+    /** is there a smarty_inc() in it? It must not be evaluated twice, and only if Smarty does it, too */
+    private function hasLazyInc(array $ast): bool
+    {
+        return ($ast[0] === 'inc' && ($ast[5] ?? false) === true) || array_filter($ast, fn ($x) => is_array($x) && $x && $this->hasLazyInc($x));
     }
 
     private function orNull(array $ast): string
@@ -2828,6 +2869,9 @@ final class TemplateConverter
         // Smarty: null & '', Twig: false & [], too. That's only the same if it doesn't matter which empty value it is
         $same = in_array($d, [['str', ''], ['const', 'false'], ['const', 'null'], ...($out ? [] : [['num', '0'], ['arr', []]])], true);
         $r = $this->filter($base, $same ? 'default' : 'smarty_default', [$d], $out);
+        if ($this->hasLazyInc($d) && !$this->isSafe($base)) { // {$x|default:$i++}
+            $r = [$this->filter($base, 'smarty_default', [['const', 'null']])[0] . ' is null ? ' . $this->p($d, self::OR) . ' : ' . $this->c($base), self::LOW];
+        }
         foreach (array_slice($args, 1) as $x) {
             $r = $this->defaultValue(['raw', $r[0], $r[1]], [$x], $out);
         }

@@ -383,15 +383,25 @@ final class Project
     /** {config_load} is local in Smarty: the template which includes this one doesn't see the variables */
     private function findLocalConfig(array $includes): void
     {
-        $queue = $dynamic = [];
+        $reads = $dynamic = [];
         foreach ($this->templates as $file => $src) {
             if (preg_match('~#\w+#|\bsmarty\.config\b~', $src)) {
-                $queue[] = $file;
+                $reads[$file] = true;
             }
             if (preg_match('~' . preg_quote($this->left($file), '~') . '\s*include\s+(?:file\s*=\s*)?["\'`]*\$~', $src)) {
                 $dynamic[$file] = true;
             }
         }
+        do { // {include 'a.tpl'}{include 'b.tpl'}: b.tpl doesn't see the variables of a.tpl
+            $n = count($reads);
+            $names = array_flip(array_map('basename', array_keys($reads)));
+            foreach (array_diff_key($this->templates, $reads) as $file => $_) {
+                if (($reads && isset($dynamic[$file])) || array_intersect_key($names, array_flip($includes[$file] ?? []))) {
+                    $reads[$file] = true;
+                }
+            }
+        } while ($n !== count($reads));
+        $queue = array_keys($reads);
         $below = [];
         while (($file = array_pop($queue)) !== null) { // everything which is included by a template that reads config variables
             foreach (isset($dynamic[$file]) ? array_map('basename', array_keys($this->templates)) : $includes[$file] ?? [] as $name) {

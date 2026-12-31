@@ -258,3 +258,124 @@ y = y
 y = y2
 >>> z.conf
 z = z
+---
+{if $a && $i++}a{/if}{$i}|{if !$a || $i++}b{/if}{$i}|{if $b && $i++ < 3}c{/if}{$i}|{if $a or ($b and $i-- == 1)}d{/if}{$i}|{if $i++ > 0 || $i++ > 0}e{/if}{$i}
+>>> data.json
+{"a": 0, "b": 1, "i": 0}
+---
+{if $i == 1}a{elseif $i++ == 1}b{elseif $i++ == 2}c{else}d{/if}{$i}|{if $i++ == 1}a{else if $i++ == 1}b{elseif $i == 4}c{else}d{/if}{$i}|{if $i == 3}
+a
+{elseif $i++ == 2}
+b
+{/if}
+{$i}
+>>> data.json
+{"i": 1}
+---
+{if $i == 0}a{elseif $x = array_shift($r)}b{$x}{elseif $x = array_shift($r)}c{$x}{else}d{/if}{$r|count}|{if $i == 1}a{elseif $x = array_shift($r)}b{$x}{elseif $x = array_shift($r)}c{$x}{else}d{/if}{$r|count}
+>>> data.json
+{"i": 0, "r": [0, 5, 6]}
+---
+{if $a && isset($r[$i++])}a{/if}{$i}|{if $a && empty($r[$i++].k)}b{/if}{$i}|{if $a && !empty($r[$i++].k)}c{/if}{$i}|{if $a && $r[$i++]|default:7 == 7}d{/if}{$i}|{if $b && isset($r[$i++])}e{/if}{$i}
+>>> data.json
+{"a": 1, "b": 0, "i": 0, "r": [0, {"k": 0}, {"k": 1}]}
+---
+{$x|default:$i++}{$i}|{$y|default:$i++}{$i}|{$r.k|default:$i++}{$i}|{$x = ($a) ? $i++ : $i--}{$x}{$i}|{max($i, $a || $i++, $i++, $i)}{$i}
+>>> data.json
+{"a": 0, "i": 3, "x": 7, "r": {"k": 8}}
+---
+{include "p.tpl" a=$i b="`$i++`" c="$i"}|{include "p.tpl" a="$i-`$i++`" b="`$i+$i++`" c="{$i}"}|{include "p.tpl" a=$i b="{$i++}" c=$i}|{include "p.tpl" a={$i} b="`$i++`" c="{$i|cat:''}"}
+>>> p.tpl
+{$a} {$b} {$c}
+>>> data.json
+{"i": 1}
+---
+{include "p.tpl" a=$i b="{$t && $i++}" c=$i}|{include "p.tpl" a=$i++ b=($t && $i++) c=$i}|{include "p.tpl" a=($f && $i++) b="{$i++}" c=$i}|{if $f && "{$i++}" == "4"}a{/if}{$i}|{if $f && "`$i++`" == "5"}b{/if}{$i}
+>>> p.tpl
+{$a} {$b} {$c}
+>>> data.json
+{"i": 1, "t": true, "f": false}
+---
+{while $i < 9 && $r[$i++]}{$i}{/while}{$i}|{while $n-- && ($i++ < 5 || $t)}{$n}{$i}{/while}{$n}{$i}|{$i = 0}{$n = 3}{while $n-- > 0 && "{$i++}" == "0"}{$n}{/while}{$n}{$i}
+>>> data.json
+{"i": 0, "n": 3, "t": 0, "r": [1, 1, 0]}
+---
+{function name=f}{if $n == 0}z{elseif $n-- > 0}{$n}{f n=$n}{/if}{/function}{f n=3}|{foreach [1, 2, 3] as $loop}{if $loop > 1 && $k++ == 0}{$loop}{elseif $k++ == 0}a{/if}{/foreach}{$k}|{foreach [1, 2, 3] as $v}{if $v > 1 && $in++ == 0}{$in}{/if}{/foreach}{$in}
+>>> data.json
+{"k": 0, "in": 0}
+---
+{extends "layout.tpl"}{if $i == 5}{$x = "a"}{elseif $i++ == 1}{$x = "b$i"}{/if}{if $i == 2}{block a}{$x}{/block}{elseif $y = $i}{block a}{$y}{/block}{/if}{block b}{if $i == 2}c{elseif $i++}d{/if}{if $f && $i++}e{/if}{$i}{/block}
+>>> layout.tpl
+<{block a}{/block}|{block b}{/block}|{$i}>
+>>> data.json
+{"i": 1, "f": false}
+---
+{include "a.tpl"}{include "b.tpl"}|{include "a.tpl" x=1}{include $b}
+>>> a.tpl
+{config_load "outer.conf"}
+>>> b.tpl
+({#x#})
+>>> outer.conf
+x = outer
+>>> data.json
+{"b": "b.tpl"}
+---
+{config_load "outer.conf"}{#x#}{#y#}
+>>> child.tpl
+{extends "layout.tpl"}{config_load "outer.conf"}{block a}{#x#}{/block}
+>>> layout.tpl
+<{block a}{/block}>
+>>> show.tpl
+({#x#}{#y#})
+>>> global.tpl
+{config_load "outer.conf" scope=global}{config_load "y.conf"}{#x#}{#y#}
+>>> outer.conf
+x = outer
+>>> y.conf
+y = why
+>>> settings.json
+{"then": ["show.tpl", "child.tpl", "show.tpl", "global.tpl", "show.tpl"]}
+---
+{include "parent.tpl"}({#x#})
+>>> parent.tpl
+{config_load "outer.conf" scope=parent}
+>>> root.tpl
+{config_load "outer.conf" scope=tpl_root}{include "tpl_root.tpl"}({#x#}{#y#})
+>>> tpl_root.tpl
+{config_load "y.conf" scope=tpl_root}
+>>> smarty.tpl
+{config_load "outer.conf" scope=root}
+>>> show.tpl
+({#x#}{#y#})
+>>> outer.conf
+x = outer
+>>> y.conf
+y = why
+>>> settings.json
+{"then": ["show.tpl", "root.tpl", "show.tpl", "smarty.tpl", "show.tpl"]}
+---
+{config_load "outer.conf"}{api on=smarty do=fetch with="show.tpl"}{api on=smarty do=fetch with="global.tpl"}{api on=smarty do=fetch with="fail.tpl"}{#x#}{#y#}{#z#}
+>>> show.tpl
+({#x#}{#y#}{#z#})
+>>> global.tpl
+{config_load "y.conf" scope=global}{config_load "z.conf"}({#x#}{#y#}{#z#})
+>>> fail.tpl
+{config_load "z.conf"}{intdiv(1, 0)}
+>>> outer.conf
+x = outer
+>>> y.conf
+y = why
+>>> z.conf
+z = zed
+>>> settings.json
+{"then": ["show.tpl"]}
+---
+{config_load "outer.conf"}{config_load "y.conf" scope=global}[{api on=smarty do=getConfigVars with=x}{api on=smarty do=getConfigVars with=y}{api on=template do=getConfigVars with=x}]{api on=smarty do=clearConfig with=y}{#x#}{#y#}[{api on=smarty do=getConfigVars with=y}]
+>>> show.tpl
+({#x#}{#y#}){config_load "outer.conf"}{api on=template do=clearConfig}{#x#}
+>>> outer.conf
+x = outer
+>>> y.conf
+y = why
+>>> settings.json
+{"then": ["show.tpl"]}
