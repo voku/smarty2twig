@@ -178,7 +178,7 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
     }
     try {
         $s = new Smarty();
-        $s->setPluginsDir(["$tmp/plugins", SMARTY_PLUGINS_DIR])->setTemplateDir("$dir/t")->setCompileDir("$dir/c")->setConfigDir($dir);
+        $s->setPluginsDir(["$tmp/plugins", SMARTY_PLUGINS_DIR])->setTemplateDir("$dir/t")->setCompileDir("$dir/c")->setCacheDir("$dir/cache")->setConfigDir($dir);
         $s->setEscapeHtml($mode === 'html');
         if (isset($settings['left'])) {
             $s->setLeftDelimiter($settings['left']);
@@ -200,7 +200,7 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
         }
         $twigCode = $p->output['case.twig'];
         $s = new SmartyTwig();
-        $s->setTemplateDir("$dir/twig")->setCompileDir("$dir/c")->setConfigDir($dir);
+        $s->setTemplateDir("$dir/twig")->setCompileDir("$dir/c")->setCacheDir("$dir/cache")->setConfigDir($dir);
         $s->escape_html = $mode !== 'off';
         $setup($s);
         $actual = $s->fetch('case.tpl');
