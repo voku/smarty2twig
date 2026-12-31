@@ -87,7 +87,7 @@ Convert with `--no-php --autoescape=raw --ext=.html.twig` and copy `runtime/Smar
 - `|strlen` counts characters, not bytes; `{$string[0]}`, a character of a string, is empty in Twig.
 - `|count` of a string: Smarty prints 1, Twig the number of characters.
 - `|nl2br` with `$escape_html`: Smarty escapes the `<br />` as well, Twig prints line breaks.
-- `$smarty.section.foo.last` with `step=2`: Smarty 4 doesn't set it if `loop` is a variable, Twig does.
+- `$smarty.section.foo.last` with `step=2`: if `loop` is a variable, Smarty 4 only sets it when `max` ends the loop early, Twig always does.
 - `{include file=$foo}` of a template whose `{block}`s are overridden by another one: Twig prints the original blocks (warning).
 - `{/foo|upper}`, a modifier for a block plugin which repeats its content: Twig applies it once, to everything.
 - Whitespace can differ in rare cases, e.g. a `{strip}` which starts and ends in different blocks.
