@@ -22,6 +22,10 @@ final class Project
     public array $exportedNames = [];
     /** @var array<string, array<string, bool>> file => captures which are used by the template that includes it (true) or by all */
     public array $exportedCaptures = [];
+    /** @var array<string, string> {include file='foo.tpl' scope=parent}: name => scope of the variables which are assigned in there */
+    public array $includeScopes = [];
+    /** @var array<string, true> names of the templates whose {config_load} would change the config variables of the template which includes them */
+    public array $localConfig = [];
     public string $allTemplates = '';
     public bool $usesLocale = false;
     /** @var array<string, true> names of the variables which are assigned in PHP */
@@ -180,7 +184,8 @@ final class Project
         $type = '(?:[\'"](\w+)[\'"]|\\\\?[\w\\\\]*Smarty\w*::PLUGIN_(\w+)|(?:self|static)::PLUGIN_(\w+))';
         if (preg_match_all("~registerPlugin\\s*\\(\\s*$type\\s*,\\s*['\"](\\w+)['\"]~", $src, $all, PREG_SET_ORDER)) {
             foreach ($all as $m) {
-                $this->plugins[str_replace('compiler', '', strtolower($m[1] . $m[2] . $m[3])) ?: 'compiler'][$m[4]] = $file;
+                $this->plugins[$kind = str_replace('compiler', '', strtolower($m[1] . $m[2] . $m[3])) ?: 'compiler'][$m[4]] = $file;
+                $kind === 'compiler' && $this->report('warn', $file, 0, "compiler plugins generate Smarty specific code and have to be ported by hand: {{$m[4]}}");
             }
         }
         if (preg_match_all('~register_(function|block|modifier)\s*\(\s*[\'"](\w+)[\'"]~', $src, $all, PREG_SET_ORDER)) {
@@ -288,9 +293,15 @@ final class Project
             if (preg_match_all('~(?:include|extends)\b[^}]*?(?:file\s*=\s*)?["\']?([\w./-]+' . preg_quote($this->tplExt, '~') . ')~', $src, $m)) {
                 $includes[$file] = array_map('basename', $m[1]);
             }
-            if (preg_match_all('~(?:var\s*=\s*["\']?(\w+)|\$(\w+)\s*=)[^}]*\bscope\s*=\s*["\']?(?:parent|root|global|tpl_root)\b|\bscope\s*=\s*["\']?(?:parent|root|global)\b[^}]*var\s*=\s*["\']?(\w+)~', $src, $m)) {
+            if (preg_match_all('~(?:var\s*=\s*["\']?(\w+)|\$(\w+)[^=}\s]*\s*=)[^}]*\bscope\s*=\s*["\']?(?:parent|root|global|tpl_root|smarty)\b|\bscope\s*=\s*["\']?(?:parent|root|global|tpl_root|smarty)\b[^}]*var\s*=\s*["\']?(\w+)~', $src, $m)) {
                 $this->exporters[basename($file)] = true;
                 $this->exportedNames = array_values(array_unique(array_filter(array_merge($this->exportedNames, $m[1], $m[2], $m[3]))));
+            }
+            if (preg_match_all('~' . preg_quote($this->left($file), '~') . '\s*include\b(?=[^}]*?["\'\s=/]([\w.-]+' . preg_quote($this->tplExt, '~') . '))[^}]*\bscope\s*=\s*["\']?(parent|root|global|tpl_root|smarty)\b~i', $src, $m, PREG_SET_ORDER)) {
+                foreach ($m as [, $name, $scope]) {
+                    $this->includeScopes[$name] = strtolower($scope) === 'parent' ? $this->includeScopes[$name] ?? 'parent' : 'root';
+                    strtolower($scope) === 'parent' || $this->exporters[basename($file)] = true;
+                }
             }
             if (stripos($src, $this->left($file) . 'function') === false) {
                 continue;
@@ -353,6 +364,12 @@ final class Project
                 }
             }
         }
+        foreach ($this->includeScopes ? $this->templates : [] as $file => $src) {
+            if (isset($this->includeScopes[basename($file)]) && preg_match_all('~\b(?:var|assign|append)\s*=?\s*["\']?(\w+)|\$(\w+)[^=}\s]*\s*=(?![=>])~', $src, $m)) {
+                $this->exportedNames = array_values(array_unique(array_filter(array_merge($this->exportedNames, $m[1], $m[2]))));
+            }
+        }
+        $this->findLocalConfig($includes);
         do { // templates which include an exporter are exporters, too
             $n = count($this->exporters);
             foreach ($this->exporters ? $includes : [] as $file => $list) {
@@ -361,6 +378,34 @@ final class Project
                 }
             }
         } while ($n !== count($this->exporters));
+    }
+
+    /** {config_load} is local in Smarty: the template which includes this one doesn't see the variables */
+    private function findLocalConfig(array $includes): void
+    {
+        $queue = $dynamic = [];
+        foreach ($this->templates as $file => $src) {
+            if (preg_match('~#\w+#|\bsmarty\.config\b~', $src)) {
+                $queue[] = $file;
+            }
+            if (preg_match('~' . preg_quote($this->left($file), '~') . '\s*include\s+(?:file\s*=\s*)?["\'`]*\$~', $src)) {
+                $dynamic[$file] = true;
+            }
+        }
+        $below = [];
+        while (($file = array_pop($queue)) !== null) { // everything which is included by a template that reads config variables
+            foreach (isset($dynamic[$file]) ? array_map('basename', array_keys($this->templates)) : $includes[$file] ?? [] as $name) {
+                if (!isset($below[$name])) {
+                    $below[$name] = true;
+                    array_push($queue, ...array_filter(array_keys($this->templates), static fn ($f) => basename($f) === $name));
+                }
+            }
+        }
+        foreach ($this->templates as $file => $src) {
+            if (isset($below[basename($file)]) && str_contains($src, 'config_load')) {
+                $this->localConfig[basename($file)] = true;
+            }
+        }
     }
 
     public function scanner(string $file): SmartyScanner
@@ -625,18 +670,100 @@ final class Project
         return array_diff($this->cache[$re], [$file]) !== [];
     }
 
-    /** is there a template which extends $file and has the same block (without append, prepend) ? */
+    /** @return string|null path of the template in the {extends} tag */
+    private function parentOf(string $file): ?string
+    {
+        $parents = &$this->cache['parents'];
+        if ($parents === null) {
+            $parents = [];
+            foreach ($this->templates as $f => $src) {
+                if (preg_match('~' . preg_quote($this->left($f), '~') . 'extends\s+(?:file\s*=\s*)?["\']?([^"\'\s]+)~i', $src, $m)) {
+                    $parents[$f] = $this->findTemplate($f, rtrim($m[1], $this->delimiters($f)[1]));
+                }
+            }
+        }
+
+        return $parents[$file] ?? null;
+    }
+
+    /** @return array<string, bool|string> names of the {block}s of a template => does it use append, prepend or $smarty.block.child? "nested" = it's in another block */
+    private function blocksOf(string $file): array
+    {
+        $blocks = &$this->cache["outer blocks $file"];
+        if ($blocks !== null) {
+            return $blocks;
+        }
+        $blocks = [];
+        try {
+            $depth = 0;
+            $name = '';
+            foreach ($this->scanner($file)->tokenize($this->templates[$file]) as $t) {
+                if ($t['type'] !== 'tag') {
+                    continue;
+                }
+                if (preg_match('~^block\s+(?:name\s*=\s*)?["\']?([^"\'\s]+)(.*)~s', $t['value'], $m)) {
+                    if (++$depth === 1) {
+                        $name = $m[1];
+                        $blocks[$name] = ($blocks[$name] ?? false) || preg_match('~\b(append|prepend)\b~', $m[2]);
+                    } else {
+                        $blocks[$m[1]] ??= 'nested';
+                    }
+                } elseif (preg_match('~^/\s*block\b~', $t['value'])) {
+                    --$depth;
+                } elseif ($depth > 0 && preg_match('~^(\$smarty\.block\.child|(block_)?child\b)~i', $t['value'])) {
+                    $blocks[$name] = true;
+                }
+            }
+        } catch (ConvertError) {
+            // reported later
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * Twig replaces a block together with everything the templates in between added to it with append, prepend or $smarty.block.child,
+     * so these have an inner block for the next level: a (parent) <- a { parent() a_2 {} } (child) <- a_2 (grandchild)
+     */
+    public function blockLevel(string $file, string $block): int
+    {
+        $level = 1;
+        $seen = [$file => true];
+        while (($file = $this->parentOf($file)) !== null && !isset($seen[$file]) && ($this->blocksOf($file)[$block] ?? false) !== 'nested') {
+            $seen[$file] = true;
+            $level += $this->parentOf($file) !== null && ($this->blocksOf($file)[$block] ?? false) ? 1 : 0;
+        }
+
+        return $level;
+    }
+
+    /** is there a template which extends $file (or one of its children) and has the same block? */
     public function isOverridden(string $file, string $block): bool
     {
-        foreach ($this->templates as $f => $src) {
-            $l = preg_quote($this->left($f), '~');
-            if ($f !== $file && preg_match("~{$l}extends\b[^\n]*\b" . preg_quote(basename($file), '~') . '~', $src)
-                && preg_match("~{$l}block\s+(?:name\s*=\s*)?[\"']?" . preg_quote($block, '~') . '\b(?![^\n]*\b(?:append|prepend)\b)~', $src)) {
-                return true;
+        foreach (array_keys($this->templates) as $f) {
+            $seen = [];
+            for ($parent = $this->parentOf($f); $parent !== null && !isset($seen[$parent]); $parent = $this->parentOf($parent)) {
+                $seen[$parent] = true;
+                if ($parent === $file && isset($this->blocksOf($f)[$block])) {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    /** a template with {block}s which are overridden somewhere, but it isn't part of an {extends} itself */
+    public function hasOverriddenIncludes(): ?string
+    {
+        $parents = array_filter(array_map($this->parentOf(...), array_combine($files = array_keys($this->templates), $files)));
+        foreach ($files as $f) {
+            if (!isset($parents[$f]) && !in_array($f, $parents, true) && array_intersect_key($this->includedBlocks($f), $this->overriddenBlocks())) {
+                return $f;
+            }
+        }
+
+        return null;
     }
 
     /** does {include file=$name} (or something in there) use {assign scope=parent}? null: dynamic name */

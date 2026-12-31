@@ -1,0 +1,5415 @@
+# Adapted from the unit tests of Smarty 4.6.5, https://github.com/smarty-php/smarty/tree/v4.6.5/tests/UnitTests
+# License: LGPL-3.0, see LICENSE-smarty. Changes: only the templates & their data, reduced to what the comparison with Twig needs.
+---
+{$foo[0]} {$foo[1]}
+>>> data.json
+{"foo":["bar","bar2"]}
+---
+{$foo[0]}
+>>> data.json
+{"foo":["bar"]}
+---
+{$foo["a"]} {$foo["b"]} {$foo["c"]}
+>>> data.json
+{"foo":{"a":"a","b":"d","c":"c"}}
+---
+{$foo["a"]} {$foo["b"]} {$foo["c"]}
+>>> data.json
+{"foo":{"b":"b","a":"a","c":"c"}}
+---
+{$foo[0]} {$foo[1]} {$bar[0]}
+>>> data.json
+{"foo":["foo","foo2"],"bar":["bar2"]}
+---
+{$foo["a"]} {$foo["b"]} {$foo["c"]} {$bar[0]}
+>>> data.json
+{"foo":{"b":"b","a":"a","c":"c"},"bar":["bar"]}
+---
+{reset($ar)}
+>>> data.json
+{"ar":[1,2,3]}
+---
+{if reset($ar)}ok{/if}
+>>> data.json
+{"ar":[1,2,3]}
+---
+{assign var="match" value=null}{if preg_match('/([a-z]{4})/', "a test", $match)}{$match.1}{/if}
+---
+{$foo=[1,2,3,4,5]}{foreach $foo as $bar}{$bar}{/foreach}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,3,4,5]}{$foo.0}{$foo.1}{$foo.2}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,3,4,5]}{$foo[0]}{$foo[1]}{$foo[2]}
+>>> data.json
+{"foo":3}
+---
+{$x='d'}{$foo=[a=>1,'b'=>2,"c"=>3,$x=>4]}{$foo['a']}{$foo['b']}{$foo['c']}{$foo['d']}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[a,b,c],4,5]}{$foo[2][1]}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{$foo[2][1]+1}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{$foo.2.1+1}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{2+$foo[2][1]}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{2+$foo.2.1}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{$foo[2][0]+$foo[2][1]}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{$foo.2.0+$foo.2.1}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{$x=2}{$y=0}{$foo.$x.$y}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{$x=2}{$foo.$x.0}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{$x=0}{$foo.2.$x}
+>>> data.json
+{"foo":3}
+---
+{$foo=[1,2,[7,8,9],4,5]}{$x=[1,0]}{$foo.2.{$x.1}}
+>>> data.json
+{"foo":3}
+---
+{assign var=foo value=buh scope=global}{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{$foo}
+>>> data.json
+{"foo":"buh"}
+---
+{$foo.foo2}
+>>> data.json
+{"foo":{"foo":"bar","foo2":"bar2"}}
+---
+{$foo.foo}
+>>> data.json
+{"foo":{"foo":"bar","foo2":"bar2"}}
+---
+{$foo} {$foo2}
+>>> data.json
+{"foo":"bar","foo2":"bar2"}
+---
+{getparams a='pa' 0=isnull}
+---
+{$foo}
+>>> data.json
+{"foo":"<a@b.c>"}
+---
+{ $i}{$i}
+>>> data.json
+{"i":"foo"}
+---
+{ $i}{$i}
+>>> settings.json
+{"auto_literal":false}
+>>> data.json
+{"i":"bar"}
+---
+{$foo="double { counter} {counter} quote"} output: {$foo}
+---
+{$foo="double {{ counter} {{ counter}}  quote"} output: {$foo}
+---
+{ dummyblock}foo{ /dummyblock}
+---
+{if $value === true}true{else}false{/if}
+>>> data.json
+{"value":true}
+---
+{if $value === false}true{else}false{/if}
+>>> data.json
+{"value":false}
+---
+{if $value === null}true{else}false{/if}
+>>> data.json
+{"value":null}
+---
+{* this is a comment *}
+---
+{* another $foo comment *}
+---
+{* another  comment *}some in between{* another  comment *}
+---
+{* multi line 
+ comment *}
+---
+{* /* foo * / *}
+---
+A{* comment *}B
+C
+---
+D{* comment *}
+{* comment *}E
+F
+---
+G{* multi 
+line *}H
+---
+I{* multi 
+line *}
+J
+---
+=
+{* comment *}
+{* comment *}
+    b
+{* comment *}
+{* comment *}
+=
+---
+=
+a
+{* comment 1 *}
+{* comment 2 *}
+{* comment 3 *}
+b
+=
+---
+=
+a
+{* comment 1 *}
+ {* comment 2 *}
+{* comment 3 *}
+b
+=
+---
+=
+a
+{* comment 1 *}
+{* comment 2 *} 
+{* comment 3 *}
+b
+=
+---
+=
+a
+{* comment 1 *}
+ {* comment 2 *} 
+{* comment 3 *}
+b
+=
+---
+{$foo=1}{append var=foo value=2}{$foo|var_export:true}
+---
+{$foo['i']=1}{append var=foo value=2 index='j'}{$foo|var_export:true}
+---
+{$bar='j'}{$foo['i']=1}{append var=foo value=2 index=$bar}{$foo|var_export:true}
+---
+{append var=foo value=2}{$foo|var_export:true}
+---
+{append foo value=3}{$foo|var_export:true}
+---
+{append foo 5}{$foo|var_export:true}
+---
+{$foo[]=2}{$foo|var_export:true}
+---
+A{append var=buh value=$foo}B{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{append var=buh value=$foo}
+B{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+E{append var=buh value=$foo}
+F{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+G
+{append var=buh value=$foo}H{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+A{$buh[]=$foo}B{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{$buh[]=$foo}
+B{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+E{$buh[]=$foo}
+F{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+G
+{$buh[]=$foo}H{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+A{append var=buh value=$foo}B{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{append var=buh value=$foo}
+B{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+E{append var=buh value=$foo}
+F{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+G
+{append var=buh value=$foo}H{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+A{$buh[]=$foo}B{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{$buh[]=$foo}
+B{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+E{$buh[]=$foo}
+F{$buh[0]}
+>>> data.json
+{"foo":"bar"}
+---
+G
+{$buh[]=$foo}H{$buh[0]}
+>>> data.json
+{"foo":"foo"}
+---
+{assign var=foo value=1}{$foo}
+---
+{assign var='foo' value=2}{$foo}
+---
+{assign var="foo" value=3}{$foo}
+---
+{assign var=foo value=$bar}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{assign var=$bar value=11}{$buh}
+>>> data.json
+{"bar":"buh"}
+---
+{assign var=foo value=bar}{$foo}
+---
+{assign var=foo value=1+2}{$foo}
+---
+{assign var=foo value=strlen('barbuh')}{$foo}
+---
+{assign var=foo value='barr'|strlen}{$foo}
+---
+{assign var=foo value=[9,8,7,6]}{$foo|var_export:true}
+---
+{assign var=foo value=['a'=>9,'b'=>8,'c'=>7,'d'=>6]}{$foo|var_export:true}
+---
+{assign foo  value=1}{$foo}
+---
+{assign foo 1}{$foo}
+---
+{$foo=1}{$foo}
+---
+{$foo =2}{$foo}
+---
+{$foo=bar}{$foo}
+---
+{$foo=1+2}{$foo}
+---
+{$foo = 1+3}{$foo}
+---
+{$foo = 1 + 4}{$foo}
+---
+{$foo=strlen('bar')}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$foo='bar'|strlen}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$foo['a'][4]=1}{$foo['a'][4]}
+---
+{$foo=[9,8,7,6]}{$foo|var_export:true}
+---
+{$foo=['a'=>9,'b'=>8,'c'=>7,'d'=>6]}{$foo|var_export:true}
+---
+A{assign var=buh value=$foo}B{$buh}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{assign var=buh value=$foo}
+B{$buh}
+>>> data.json
+{"foo":"bar"}
+---
+E{assign var=buh value=$foo}
+F{$buh}
+>>> data.json
+{"foo":"bar"}
+---
+G
+{assign var=buh value=$foo}H{$buh}
+>>> data.json
+{"foo":"bar"}
+---
+A{assign var=buh value=$foo}B{$buh}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{assign var=buh value=$foo}
+B{$buh}
+>>> data.json
+{"foo":"bar"}
+---
+E{assign var=buh value=$foo}
+F{$buh}
+>>> data.json
+{"foo":"bar"}
+---
+G
+{assign var=buh value=$foo}H{$buh}
+>>> data.json
+{"foo":"foo"}
+---
+{block name=test}-- block default --{/block}
+---
+{block name=test}-- {$foo} block default --{/block}
+>>> data.json
+{"foo":"another"}
+---
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+
+>>> data.json
+{"parent":"parent"}
+---
+{extends file='002_parent.tpl'}
+{block name='b'}(child|b)content {$child} b(child|/b){/block}
+>>> 002_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent","child":"child"}
+---
+{extends file='003_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+>>> 003_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+
+
+>>> data.json
+{"test":1,"parent":"parent","child":"child"}
+---
+{extends file='003_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 003_child.tpl
+{extends file='003_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+>>> 003_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+
+
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+{extends file='004_parent.tpl'}
+{block name='b' append}(child|b)content {$child} b(child|/b){/block}
+>>> 004_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+{extends file='004_child.tpl'}
+{block name='b' append}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 004_child.tpl
+{extends file='004_parent.tpl'}
+{block name='b' append}(child|b)content {$child} b(child|/b){/block}
+>>> 004_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+{extends file='004_child.tpl'}
+{block name='b' append prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 004_child.tpl
+{extends file='004_parent.tpl'}
+{block name='b' append}(child|b)content {$child} b(child|/b){/block}
+>>> 004_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+{extends '005_parent.tpl'}
+{block 'b' append}(child|b)content {$child} b(child|/b){/block}
+>>> 005_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block 'b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent","child":"child"}
+---
+{extends file='006_parent.tpl'}
+{block name='b'}(child|b)content {$child} b(child|/b){/block}
+>>> 006_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$smarty.block.child} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent","child":"child"}
+---
+{extends file='007_parent.tpl'}
+{block name='b'}(child|b)content {$smarty.block.parent} b(child|/b){/block}
+>>> 007_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+{extends file='007_child.tpl'}
+{block name='b'}(grand|b)content {$smarty.block.parent} b(grand|/b){/block}
+>>> 007_child.tpl
+{extends file='007_parent.tpl'}
+{block name='b'}(child|b)content {$smarty.block.parent} b(child|/b){/block}
+>>> 007_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+{extends file='008_parent.tpl'}
+{block name='b'}(child|b)content {'escaped <text>'|escape} {$child} {counter start=1} b(child|/b){/block}
+>>> 008_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {block name='c'}(parent|c)content {$parent} c(parent|/c){/block} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent"}
+---
+{extends file='010_parent.tpl'}
+{block name='c'}(parent|c)content {$child} c(parent|/c){/block}
+>>> 010_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {block name='c'}(parent|c)content {$parent} c(parent|/c){/block} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent","child":"child"}
+---
+{extends file='011_child.tpl'}
+{strip}
+{block name='c' append}
+    (grand|c)content {$grand} c(grand|\c)
+{/block}
+
+>>> 011_child.tpl
+{extends file='011_parent.tpl'}
+{strip}
+{block name='b'}(child|b)content
+    {block name='c'}(child|c)content
+        {block name='n'}(child|n)content
+            {include file='011_include.tpl'}
+            n(child|/n)
+        {/block}
+        c(child|/c)
+    {/block}
+    b(child|/b)
+{/block}
+
+>>> 011_include.tpl
+(include)content {$child} i(/include)
+>>> 011_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+{extends file='012_grand.tpl'}
+{block name='c' prepend}(grandgrand|c)content c(grandgrand|\c){/block}
+>>> 012_grand.tpl
+{extends file='012_child.tpl'}
+{block name='b'}(grand|b)content {block name='c'}(grand|c)content c(grand|\c){/block} b(grand|/b){/block}
+>>> 012_child.tpl
+{extends file='012_parent.tpl'}
+{block name='c' prepend}(child|c)content {$child} c(child|/c){/block}
+>>> 012_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+
+>>> data.json
+{"test":1,"parent":"parent","child":"child","grand":"grand"}
+---
+{extends file="018_parent.tpl"}
+{strip}
+{block name='b'}(child|b)content
+    {block name='c'}(child|c)content child c(child|/c)
+    {/block}
+    {block name='d' hide}(child|d)content {$smarty.block.child} d(child|/d)
+    {/block}
+    b(child|/b)
+{/block}
+>>> 018_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content parent b(parent|/b){/block}
+>>> data.json
+{"test":1}
+---
+{extends file="018_child.tpl"}
+{strip}
+{block name='c' hide}(grand|c)content {$smarty.block.child} c(grand|/c)
+{/block}
+{block name='d'}(grand|d)content grand d(grand|/d)
+{/block}
+
+>>> 018_child.tpl
+{extends file="018_parent.tpl"}
+{strip}
+{block name='b'}(child|b)content
+    {block name='c'}(child|c)content child c(child|/c)
+    {/block}
+    {block name='d' hide}(child|d)content {$smarty.block.child} d(child|/d)
+    {/block}
+    b(child|/b)
+{/block}
+>>> 018_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content parent b(parent|/b){/block}
+>>> data.json
+{"test":1}
+---
+{extends file="018_grand.tpl"}
+{strip}
+{block name='c'}(grandgrand|c)content grandgrand c(grandgrand|/c)
+{/block}
+{block name='d'}(grandgrand|d)content grandgrand d(grandgrand|/d)
+{/block}
+
+>>> 018_grand.tpl
+{extends file="018_child.tpl"}
+{strip}
+{block name='c' hide}(grand|c)content {$smarty.block.child} c(grand|/c)
+{/block}
+{block name='d'}(grand|d)content grand d(grand|/d)
+{/block}
+
+>>> 018_child.tpl
+{extends file="018_parent.tpl"}
+{strip}
+{block name='b'}(child|b)content
+    {block name='c'}(child|c)content child c(child|/c)
+    {/block}
+    {block name='d' hide}(child|d)content {$smarty.block.child} d(child|/d)
+    {/block}
+    b(child|/b)
+{/block}
+>>> 018_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content parent b(parent|/b){/block}
+>>> data.json
+{"test":1}
+---
+test:{$test nocache} compiled:1 rendered:{$test}
+(include1){include file='020_include_1.tpl'}(\include1)
+(include2){include file='020_include_2.tpl'}(\include2)
+(include3){include file='020_include_3.tpl'}(\include3)
+
+
+>>> 020_include_3.tpl
+{extends file='020_include_parent.tpl'}
+
+{block name="p"}(include3|p)content 3 p(include3|\p){/block}
+
+{block name="b"}(include3|b)content 3 b(include3|\b){/block}
+>>> 020_include_1.tpl
+{extends file='020_include_parent.tpl'}
+
+{block name="p"}(include1|p)content 1 p(include1|\p){/block}
+
+{block name="b"}(include1|b)content 1 b(include1|\b){/block}
+>>> 020_include_2.tpl
+{extends file='020_include_parent.tpl'}
+
+{block name="p"}(include2|p)content 2 p(include2|\p){/block}
+
+{block name="b"}(include2|b)content 2 b(include2|\b){/block}
+>>> 020_include_parent.tpl
+{strip}
+{block name="p"} {/block}
+{block name='dummy'}
+    {include file='020_include_subtemplate.tpl'}
+{/block}
+
+>>> 020_include_subtemplate.tpl
+{block name="b"}-dummy-{/block}
+>>> data.json
+{"test":1}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent","child":"child","grand":"grand"}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent2","child":"child2","grand":"grand2"}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent3","child":"child3","grand":"grand3"}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent4","child":"child4","grand":"grand4"}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent5","child":"child5","grand":"grand5"}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent6","child":"child6","grand":"grand6"}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent7","child":"child7","grand":"grand7"}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent8","child":"child8","grand":"grand8"}
+---
+{extends file='021_child.tpl'}
+{block name='b' prepend}(grand|b)content {$grand} b(grand|/b){/block}
+>>> 021_child.tpl
+{extends file='021_parent.tpl'}
+{block name='b' prepend}(child|b)content {$child} b(child|/b){/block}
+
+>>> 021_parent.tpl
+{block name='b'}(parent|b)content {$parent} b(parent|/b){/block}
+>>> data.json
+{"parent":"parent9","child":"child9","grand":"grand9"}
+---
+{extends file='022_parent.tpl'}
+{block name='title'}Page Title{/block}
+
+
+
+>>> 022_parent.tpl
+{block name='title'}{/block}
+---
+{block 'b1'}no >{$smarty.block.child}< child{/block}
+---
+{extends '028_parent.tpl'}
+{block 'i2'}-i2-{/block}
+{block 'n1'}-1-{/block}
+{block 'n2'}-2-{/block}
+>>> 028_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block 'b1'}b1-{include $foo}-b1{/block}
+>>> 028_parent_include1.tpl
+{block 'i1'}include{block 'n1'}{/block}{/block}
+>>> settings.json
+{"report":"dynamic {include}"}
+>>> data.json
+{"test":1,"foo":"028_parent_include1.tpl"}
+---
+{extends '028_parent.tpl'}
+{block 'i2'}-i2-{/block}
+{block 'n1'}-1-{/block}
+{block 'n2'}-2-{/block}
+>>> 028_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block 'b1'}b1-{include $foo}-b1{/block}
+>>> 028_parent_include2.tpl
+{block 'i2'}child{$smarty.block.child}include{block 'n2'}{/block}{/block}
+>>> settings.json
+{"report":"dynamic {include}"}
+>>> data.json
+{"test":1,"foo":"028_parent_include2.tpl"}
+---
+{extends file='030_child_nested.tpl'}
+{block name='content2'}-grandchild content-{/block}
+
+>>> 030_child_nested.tpl
+{extends file='030_parent.tpl'}
+{block name='content1'}
+    {block name='content2'}
+        child pre {$smarty.block.child} child post {include file='030_include.tpl' nocache}
+    {/block}
+{/block} 
+>>> 030_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='content1'}Default content{/block}
+
+>>> 030_include.tpl
+include:{$test nocache}
+
+>>> data.json
+{"test":1}
+---
+{extends '034_parent.tpl'}
+{block 'b1'}{$smarty.block.parent}{/block}
+>>> 034_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block 'b1'}parent b1{/block}
+>>> data.json
+{"test":1}
+---
+{extends '034_parent.tpl'}
+{block 'b1'}{parent assign='foo'}{$foo}{/block}
+>>> 034_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block 'b1'}parent b1{/block}
+>>> data.json
+{"test":1}
+---
+{extends '034_parent.tpl'}
+{block 'b1'}{parent}{/block}
+>>> 034_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block 'b1'}parent b1{/block}
+>>> data.json
+{"test":1}
+---
+{extends '034_parent.tpl'}
+{block 'b1'}{block_parent}{/block}
+>>> 034_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block 'b1'}parent b1{/block}
+>>> data.json
+{"test":1}
+---
+{extends file=$parenttpl}
+{block name='b'}(child|b)content {$child} b(child|/b){/block}
+>>> 035_1parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {$smarty.block.child} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parenttpl":"035_1parent.tpl","parent":"parent","child":"child"}
+---
+{extends file=$parenttpl}
+{block name='b'}(child|b)content {$child} b(child|/b){/block}
+>>> 035_2parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {child assign='foo'}{$foo} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parenttpl":"035_2parent.tpl","parent":"parent","child":"child"}
+---
+{extends file=$parenttpl}
+{block name='b'}(child|b)content {$child} b(child|/b){/block}
+>>> 035_3parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {child} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parenttpl":"035_3parent.tpl","parent":"parent","child":"child"}
+---
+{extends file=$parenttpl}
+{block name='b'}(child|b)content {$child} b(child|/b){/block}
+>>> 035_4parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block name='b'}(parent|b)content {block_child} b(parent|/b){/block}
+>>> data.json
+{"test":1,"parenttpl":"035_4parent.tpl","parent":"parent","child":"child"}
+---
+{extends "032_parent.tpl"}
+
+{block "foo"}foo in 032_child.tpl{/block}
+>>> 032_parent.tpl
+{include file="032_included_child.tpl"}
+{block "foo"}foo in 032_parent.tpl{/block}
+>>> 032_included_child.tpl
+{extends file="032_included_parent.tpl"}
+
+{block "bar"}bar in 032_included_child.tpl{/block}
+>>> 032_included_parent.tpl
+{block "bar"}bar in 032_included_parent.tpl{/block}
+{block "foo"}foo in 032_included_parent.tpl{/block}
+---
+{extends "./child/033_child.tpl"}
+{block 'grand'}{include './include/include.tpl'}{/block}
+
+>>> child/parent/include/include.tpl
+include parent:{include './include/include.tpl'}
+>>> child/parent/include/include/include.tpl
+content include parent
+>>> child/033_child.tpl
+{extends "./parent/033_parent.tpl"}
+{block 'child'}{include './include/include.tpl'}{/block}
+
+>>> child/include/include.tpl
+include child:{include './include/include.tpl'}
+>>> child/include/include/include.tpl
+content include child
+>>> include/include.tpl
+include grand:{include './include/include.tpl'}
+>>> include/include/include.tpl
+content include grand
+>>> child/parent/033_parent.tpl
+test:{$test nocache} compiled:1 rendered:{$test}
+{block 'grand'}{include './include/include.tpl'}{/block}
+{block 'child'}{include './include/include.tpl'}{/block}
+{block 'parent'}{include './include/include.tpl'}{/block}
+
+>>> data.json
+{"test":1}
+---
+A{block name='a'}{$foo}{/block}C
+>>> data.json
+{"foo":"bar"}
+---
+A{block name='a'}
+{$foo}{/block}C
+>>> data.json
+{"foo":"bar"}
+---
+A{block name='a'}
+{$foo}
+{/block}C
+>>> data.json
+{"foo":"bar"}
+---
+A{block name='a'}
+{$foo}{/block}
+C
+>>> data.json
+{"foo":"bar"}
+---
+A
+{block name='a'}
+{$foo}
+{/block}
+C
+>>> data.json
+{"foo":"bar"}
+---
+A{block name='a'}{$foo}{/block}C
+>>> data.json
+{"foo":"bar"}
+---
+A{block name='a'}
+{$foo}{/block}C
+>>> data.json
+{"foo":"bar"}
+---
+A{block name='a'}
+{$foo}
+{/block}C
+>>> data.json
+{"foo":"bar"}
+---
+A{block name='a'}
+{$foo}{/block}
+C
+>>> data.json
+{"foo":"bar"}
+---
+A
+{block name='a'}
+{$foo}
+{/block}
+C
+>>> data.json
+{"foo":"foo"}
+---
+{extends file='Spacing_ParentVar0.tpl'}
+G{block name='a'}{$bar}{/block}H
+>>> Spacing_ParentVar0.tpl
+A{block name='a'}{$foo}{/block}C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentVar1.tpl'}
+G{block name='a'}
+{$bar}{/block}H
+>>> Spacing_ParentVar1.tpl
+A{block name='a'}
+{$foo}{/block}C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentVar2.tpl'}
+G{block name='a'}
+{$bar}
+{/block}H
+>>> Spacing_ParentVar2.tpl
+A{block name='a'}
+{$foo}
+{/block}C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentVar3.tpl'}
+G{block name='a'}
+{$bar}{/block}
+H
+>>> Spacing_ParentVar3.tpl
+A{block name='a'}
+{$foo}{/block}
+C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentVar4.tpl'}
+G
+{block name='a'}
+{$bar}
+{/block}
+H
+>>> Spacing_ParentVar4.tpl
+A
+{block name='a'}
+{$foo}
+{/block}
+C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentBlockChild0.tpl'}
+G{block name='a'}{$bar}{/block}H
+>>> Spacing_ParentBlockChild0.tpl
+A{block name='a'}{$smarty.block.child}{/block}C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentBlockChild1.tpl'}
+G{block name='a'}{$bar}{/block}H
+>>> Spacing_ParentBlockChild1.tpl
+A{block name='a'}
+{$smarty.block.child}{/block}C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentBlockChild2.tpl'}
+G{block name='a'}{$bar}{/block}H
+>>> Spacing_ParentBlockChild2.tpl
+A{block name='a'}
+{$smarty.block.child}
+{/block}C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentBlockChild3.tpl'}
+G{block name='a'}{$bar}{/block}
+H
+>>> Spacing_ParentBlockChild3.tpl
+A{block name='a'}
+{$smarty.block.child}{/block}
+C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+{extends file='Spacing_ParentBlockChild4.tpl'}
+G
+{block name='a'}{$bar}{/block}
+H
+>>> Spacing_ParentBlockChild4.tpl
+A
+{block name='a'}
+{$smarty.block.child}
+{/block}
+C
+>>> data.json
+{"foo":"foo","bar":"bar"}
+---
+A{nocache}{block name='a'}{$foo}{/block}{/nocache}C
+>>> data.json
+{"foo":"bar"}
+---
+A{nocache}{block name='a'}
+{$foo}{/block}{/nocache}C
+>>> data.json
+{"foo":"bar"}
+---
+A{nocache}{block name='a'}
+{$foo}
+{/block}{/nocache}C
+>>> data.json
+{"foo":"bar"}
+---
+A{nocache}{block name='a'}
+{$foo}{/block}
+{/nocache}C
+>>> data.json
+{"foo":"bar"}
+---
+A{nocache}
+{block name='a'}
+{$foo}
+{/block}
+{/nocache}C
+>>> data.json
+{"foo":"bar"}
+---
+{extends file='038_parent.tpl'}
+{block name=content assign=content}Content with lots of html here{/block}
+>>> 038_parent.tpl
+{block name=content}{/block}Captured content is: {$content}
+---
+{textformat}hello world{/textformat}
+---
+{textformat assign=foo}hello world{/textformat}{$foo}
+---
+{testblock}{/testblock}
+---
+{nooutput}{/nooutput|default:'default'}
+---
+{textformat assign=foo}hello world{testblock}{/testblock}{/textformat}{$foo}
+---
+A{noop}
+B{/noop}C
+---
+A{noop}
+B
+{/noop}C
+---
+A{noop}
+B{/noop}
+C
+---
+A
+{noop}
+B
+{/noop}
+C
+---
+A{noop}
+{$foo}{/noop}C
+>>> data.json
+{"foo":"bar"}
+---
+A{noop}
+{$foo}
+{/noop}C
+>>> data.json
+{"foo":"bar"}
+---
+A{noop}
+{$foo}{/noop}
+C
+>>> data.json
+{"foo":"bar"}
+---
+A
+{noop}
+{$foo}
+{/noop}
+C
+>>> data.json
+{"foo":"bar"}
+---
+A{testparameter value=$bar}
+{$foo}{/testparameter}C
+>>> data.json
+{"bar":"bar"}
+---
+A{testparameter value=$bar}
+{$foo}
+{/testparameter}C
+>>> data.json
+{"bar":"bar"}
+---
+A{testparameter value=$bar}
+{$foo}{/testparameter}
+C
+>>> data.json
+{"bar":"bar"}
+---
+A
+{testparameter value=$bar}
+{$foo}
+{/testparameter}
+C
+>>> data.json
+{"bar":"bar"}
+---
+{assign var=foo value=bar}{capture assign=foo}hello world{/capture}{$foo}
+---
+{capture name=foo}hello world{/capture}{$smarty.capture.foo}
+---
+{capture name=foo assign=bar}hello world{/capture}{$smarty.capture.foo} {$bar}
+---
+{capture}hello world{/capture}{$smarty.capture.default}
+---
+{capture short}hello shorttag{/capture}{$smarty.capture.short}
+---
+{capture append=foo}hello{/capture}bar{capture append=foo}world{/capture}{foreach $foo item} {$item@key} {$item}{/foreach}
+---
+{capture assign=foo}hello {capture assign=bar}this is my {/capture}world{/capture}{$foo} {$bar}
+---
+{capture name=foo}hello world{/capture}{capture name=Foo}Smarty 3{/capture}{$smarty.capture.foo} {$smarty.capture.Foo}
+---
+{capture name='test'}hello world{/capture}
+{include '009_capture_include.tpl'}
+-->{$smarty.capture.test2}<--
+>>> 009_capture_include.tpl
+-->{$smarty.capture.test}<--
+{capture name='test2'}hello world2{/capture}
+---
+{capture assign=bar nocache}foo {$foo}{/capture}
+{$bar nocache}
+>>> data.json
+{"foo":1}
+---
+{capture name='testname'}lowercase{/capture}
+{capture name='testName'}uppercase{/capture}
+{$smarty.capture.testname}
+{$smarty.capture.testName}
+
+>>> data.json
+{}
+---
+A{capture}B{/capture}C{$smarty.capture.default}
+---
+A{capture}
+B{/capture}C{$smarty.capture.default}
+---
+A{capture}B
+{/capture}C{$smarty.capture.default}
+---
+A
+{capture}
+B
+{/capture}C{$smarty.capture.default}
+---
+{capture}B{/capture}A{$smarty.capture.default}C
+---
+{capture}B{/capture}A
+{$smarty.capture.default}C
+---
+{capture}B{/capture}A{$smarty.capture.default}
+C
+---
+{capture}B{/capture}A
+{$smarty.capture.default}
+C
+---
+{config_load file='test.conf' section='section2'}{#title#} {#sec1#} {#sec2#}
+>>> test.conf
+title = Welcome to Smarty!
+
+overwrite = Overwrite1
+overwrite = Overwrite2
+
+booleanon = on
+
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+Number = 123.4
+
+text   = 123bvc
+
+line = 123 This is a line
+
+sec1 = Global Section1
+
+sec2 = Global Section2
+
+sec = Global char
+[/]
+sec = special char
+
+[foo/bar]
+sec = section foo/bar
+
+[section1]
+sec1 = Hello Section1
+
+[default]
+title = Welcome to overwrite test!
+over  =  shall not show
+
+[section2]
+sec2 = 'Hello Section2'
+
+[.hidden]
+hiddentext = Hidden Section
+
+#Comment
+# Comment with a space first line first
+ #Comment line starting with space
+ # Space before and after #
+#The line below only contains a #
+#
+#
+# title = This is not the correct title
+
+#[section1]
+#sec1 = Wrong text
+
+
+>>> data.json
+{}
+---
+{config_load file='test.conf' section='section2'}{#title#} {#sec1#} {include '003_include.tpl'}
+>>> 003_include.tpl
+{#sec2#}
+>>> test.conf
+title = Welcome to Smarty!
+
+overwrite = Overwrite1
+overwrite = Overwrite2
+
+booleanon = on
+
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+Number = 123.4
+
+text   = 123bvc
+
+line = 123 This is a line
+
+sec1 = Global Section1
+
+sec2 = Global Section2
+
+sec = Global char
+[/]
+sec = special char
+
+[foo/bar]
+sec = section foo/bar
+
+[section1]
+sec1 = Hello Section1
+
+[default]
+title = Welcome to overwrite test!
+over  =  shall not show
+
+[section2]
+sec2 = 'Hello Section2'
+
+[.hidden]
+hiddentext = Hidden Section
+
+#Comment
+# Comment with a space first line first
+ #Comment line starting with space
+ # Space before and after #
+#The line below only contains a #
+#
+#
+# title = This is not the correct title
+
+#[section1]
+#sec1 = Wrong text
+
+
+>>> data.json
+{}
+---
+{config_load 'test.conf' 'section2'}{#title#} {#sec1#} {#sec2#}
+>>> test.conf
+title = Welcome to Smarty!
+
+overwrite = Overwrite1
+overwrite = Overwrite2
+
+booleanon = on
+
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+Number = 123.4
+
+text   = 123bvc
+
+line = 123 This is a line
+
+sec1 = Global Section1
+
+sec2 = Global Section2
+
+sec = Global char
+[/]
+sec = special char
+
+[foo/bar]
+sec = section foo/bar
+
+[section1]
+sec1 = Hello Section1
+
+[default]
+title = Welcome to overwrite test!
+over  =  shall not show
+
+[section2]
+sec2 = 'Hello Section2'
+
+[.hidden]
+hiddentext = Hidden Section
+
+#Comment
+# Comment with a space first line first
+ #Comment line starting with space
+ # Space before and after #
+#The line below only contains a #
+#
+#
+# title = This is not the correct title
+
+#[section1]
+#sec1 = Wrong text
+
+
+>>> data.json
+{}
+---
+{config_load 'test.conf'}{#title#} {#sec1#} {#sec2#}
+>>> test.conf
+title = Welcome to Smarty!
+
+overwrite = Overwrite1
+overwrite = Overwrite2
+
+booleanon = on
+
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+Number = 123.4
+
+text   = 123bvc
+
+line = 123 This is a line
+
+sec1 = Global Section1
+
+sec2 = Global Section2
+
+sec = Global char
+[/]
+sec = special char
+
+[foo/bar]
+sec = section foo/bar
+
+[section1]
+sec1 = Hello Section1
+
+[default]
+title = Welcome to overwrite test!
+over  =  shall not show
+
+[section2]
+sec2 = 'Hello Section2'
+
+[.hidden]
+hiddentext = Hidden Section
+
+#Comment
+# Comment with a space first line first
+ #Comment line starting with space
+ # Space before and after #
+#The line below only contains a #
+#
+#
+# title = This is not the correct title
+
+#[section1]
+#sec1 = Wrong text
+
+
+>>> data.json
+{}
+---
+{config_load 'test.conf'}{#overwrite#}
+>>> test.conf
+title = Welcome to Smarty!
+
+overwrite = Overwrite1
+overwrite = Overwrite2
+
+booleanon = on
+
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+Number = 123.4
+
+text   = 123bvc
+
+line = 123 This is a line
+
+sec1 = Global Section1
+
+sec2 = Global Section2
+
+sec = Global char
+[/]
+sec = special char
+
+[foo/bar]
+sec = section foo/bar
+
+[section1]
+sec1 = Hello Section1
+
+[default]
+title = Welcome to overwrite test!
+over  =  shall not show
+
+[section2]
+sec2 = 'Hello Section2'
+
+[.hidden]
+hiddentext = Hidden Section
+
+#Comment
+# Comment with a space first line first
+ #Comment line starting with space
+ # Space before and after #
+#The line below only contains a #
+#
+#
+# title = This is not the correct title
+
+#[section1]
+#sec1 = Wrong text
+
+
+>>> data.json
+{}
+---
+{config_load 'test.conf'}{config_load 'test2.conf'}{#title#} {#overwrite#}
+>>> test.conf
+title = Welcome to Smarty!
+
+overwrite = Overwrite1
+overwrite = Overwrite2
+
+booleanon = on
+
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+Number = 123.4
+
+text   = 123bvc
+
+line = 123 This is a line
+
+sec1 = Global Section1
+
+sec2 = Global Section2
+
+sec = Global char
+[/]
+sec = special char
+
+[foo/bar]
+sec = section foo/bar
+
+[section1]
+sec1 = Hello Section1
+
+[default]
+title = Welcome to overwrite test!
+over  =  shall not show
+
+[section2]
+sec2 = 'Hello Section2'
+
+[.hidden]
+hiddentext = Hidden Section
+
+#Comment
+# Comment with a space first line first
+ #Comment line starting with space
+ # Space before and after #
+#The line below only contains a #
+#
+#
+# title = This is not the correct title
+
+#[section1]
+#sec1 = Wrong text
+
+
+>>> test2.conf
+
+overwrite = Overwrite3
+
+[default]
+over  =  this overwitten
+---
+{#title#} {#over#}
+---
+{config_load 'test.conf'}{if #booleanon# === $expected}passed{/if}
+>>> test.conf
+title = Welcome to Smarty!
+
+overwrite = Overwrite1
+overwrite = Overwrite2
+
+booleanon = on
+
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+Number = 123.4
+
+text   = 123bvc
+
+line = 123 This is a line
+
+sec1 = Global Section1
+
+sec2 = Global Section2
+
+sec = Global char
+[/]
+sec = special char
+
+[foo/bar]
+sec = section foo/bar
+
+[section1]
+sec1 = Hello Section1
+
+[default]
+title = Welcome to overwrite test!
+over  =  shall not show
+
+[section2]
+sec2 = 'Hello Section2'
+
+[.hidden]
+hiddentext = Hidden Section
+
+#Comment
+# Comment with a space first line first
+ #Comment line starting with space
+ # Space before and after #
+#The line below only contains a #
+#
+#
+# title = This is not the correct title
+
+#[section1]
+#sec1 = Wrong text
+
+
+>>> data.json
+{"expected":true}
+---
+{config_load 'test.conf'}{if #booleanon# === $expected}passed{/if}
+>>> test.conf
+title = Welcome to Smarty!
+
+overwrite = Overwrite1
+overwrite = Overwrite2
+
+booleanon = on
+
+Intro = """This is a value that spans more
+           than one line. you must enclose
+           it in triple quotes."""
+
+Number = 123.4
+
+text   = 123bvc
+
+line = 123 This is a line
+
+sec1 = Global Section1
+
+sec2 = Global Section2
+
+sec = Global char
+[/]
+sec = special char
+
+[foo/bar]
+sec = section foo/bar
+
+[section1]
+sec1 = Hello Section1
+
+[default]
+title = Welcome to overwrite test!
+over  =  shall not show
+
+[section2]
+sec2 = 'Hello Section2'
+
+[.hidden]
+hiddentext = Hidden Section
+
+#Comment
+# Comment with a space first line first
+ #Comment line starting with space
+ # Space before and after #
+#The line below only contains a #
+#
+#
+# title = This is not the correct title
+
+#[section1]
+#sec1 = Wrong text
+
+
+>>> data.json
+{"expected":"on"}
+---
+x{ldelim}x
+---
+x{rdelim}x
+---
+x{ldelim}
+y{rdelim}
+
+z
+---
+{eval var='hello world'}
+---
+{eval var='hello world' assign=foo}{$foo}
+---
+{eval var='hello world' assign=foo}
+---
+{for $x=0;$x<10;$x++}{$x}{/for}
+---
+{for $x=0; $x<10; $x++}{$x}{forelse}else{/for}
+---
+{for $x=10;$x<10;$x++}{$x}{forelse}else{/for}
+---
+{for $x=9;$x>=0;$x--}{$x}{forelse}else{/for}
+---
+{for $x=-1;$x>=0;$x--}{$x}{forelse}else{/for}
+---
+{for $x=0,$y=10;$x<$y;$x++}{$x}{forelse}else{/for}
+---
+{for $x=0;$x<10;$x=$x+2}{$x}{/for}
+---
+{for $x=0 to 8}{$x}{/for}
+---
+{for $x=0 to 8 step=2}{$x}{/for}
+---
+{for $x=0 to 8 step=2}{if $x@first}{$x} {$x@total}{/if}{/for}
+---
+{for $x=0 to 8 step=2}{if $x@last}{$x} {$x@iteration}{/if}{/for}
+---
+{for $x=8 to 0 step=-2}{$x}{/for}
+---
+{for $x=8 to 0 step=2}{$x}{forelse}step error{/for}
+---
+{for $x=8 to 0 step -1 max=3}{$x}{/for}
+---
+{for $x=$foo to 5}{$x} {/for}
+>>> data.json
+{"foo":1}
+---
+{for $x=$foo to 5 nocache}{$x} {/for}
+>>> data.json
+{"foo":1}
+---
+{for $x=$foo to 2}{$x} {/for}
+>>> data.json
+{"foo":1}
+---
+{for $x=$foo to 2}{$x} {/for}
+>>> data.json
+{"foo":6}
+---
+A{for $bar = 1 to 2}{$bar}{/for}C
+>>> data.json
+{"buh":"buh"}
+---
+A{for $bar = 1 to 2}
+{$bar}{/for}C
+>>> data.json
+{"buh":"buh"}
+---
+A{for $bar = 1 to 2}{$bar}
+{/for}C
+>>> data.json
+{"buh":"buh"}
+---
+A{for $bar = 1 to 2}
+{$bar}
+{/for}C
+>>> data.json
+{"buh":"buh"}
+---
+A
+{for $bar = 1 to 2}{$bar}{/for}C
+>>> data.json
+{"buh":"buh"}
+---
+A{for $bar = 1 to 2}{$bar}{/for}
+C
+>>> data.json
+{"buh":"buh"}
+---
+A{for $bar = 1 to 2}{$bar}{forelse}D{/for}C
+>>> data.json
+{"buh":"buh"}
+---
+A{for $bar = 1 to 2}{$bar}
+{forelse}D{/for}C
+>>> data.json
+{"buh":"buh"}
+---
+{for $x=-1;$x>=0;$x--}{$x}{forelse}A{$buh}B{/for}
+>>> data.json
+{"buh":"buh"}
+---
+{for $x=-1;$x>=0;$x--}{$x}{forelse}
+A{$buh}B{/for}
+>>> data.json
+{"buh":"buh"}
+---
+{for $x=-1;$x>=0;$x--}{$x}{forelse}A{$buh}
+B{/for}
+>>> data.json
+{"buh":"buh"}
+---
+{for $x=-1;$x>=0;$x--}{$x}{forelse}
+A{$buh}
+B{/for}
+>>> data.json
+{"buh":"buh"}
+---
+{for $x=-1;$x>=0;$x--}{$x}{forelse}{$buh}
+B{/for}
+>>> data.json
+{"buh":"buh"}
+---
+{for $x=-1;$x>=0;$x--}{$x}{forelse}{$buh}{/for}
+>>> data.json
+{"buh":"buh"}
+---
+{foreach item=x from=$foo}{$x}{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach $foo as $x}{$x}{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach item=x from=$foo}{if $x == 2}{break}{/if}{$x}{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[0,1,2,3,4]}
+---
+{foreach item=x from=$foo}{if $x == 2}{continue}{/if}{$x}{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[0,1,2,3,4]}
+---
+{foreach item=x from=$foo}{$x}{foreachelse}else{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach item=x from=$foo}{$x}{foreachelse}else{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[]}
+---
+{foreach item=x from=$foo}{$x}{foreachelse}else{/foreach}
+>>> data.json
+{"x":"x","y":"y"}
+---
+{foreach item=x key=y from=$foo}{$y}=>{$x},{foreachelse}else{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach $foo as $y => $x}{$y}=>{$x},{foreachelse}else{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach $foo as $y => $x}{$y}=>{$x},{/foreach}-{$x}-{$y}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach $foo as $y => $x}{$y}=>{$x},{foreachelse}else{/foreach}-{$x}-{$y}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach $foo as $y => $x}{$y}=>{$x},{foreachelse}else{/foreach}-{$x}-{$y}
+>>> data.json
+{"x":"x","y":"y","foo":[]}
+---
+{foreach $foo as $x}{$x@key}=>{$x},{foreachelse}else{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach item=x name=foo from=$foo}{$x}{foreachelse}else{/foreach}total{$smarty.foreach.foo.total}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach item=x from=$foo}{$x}{foreachelse}else{/foreach}total{$x@total}
+>>> data.json
+{"x":"x","y":"y","foo":[1,2,3]}
+---
+{foreach item=x name=foo from=$foo}{$smarty.foreach.foo.index}.{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x from=$foo}{$x@index}.{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x name=foo from=$foo}{$smarty.foreach.foo.iteration}.{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x from=$foo}{$x@iteration}.{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x from=$foo}{$x@iteration}.{$x}-{$x='foo'}{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x name=foo from=$foo}{if $smarty.foreach.foo.first}first{/if}{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x from=$foo}{if $x@first}first{/if}{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x name=foo from=$foo}{if $smarty.foreach.foo.last}last{/if}{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x name=foo from=$foo}{if $smarty.foreach.foo.last}last{/if}{$smarty.foreach.foo.iteration}.{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x from=$foo}{if $x@last}last{/if}{$x},{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x name=foo from=$foo}{$x}{foreachelse}else{/foreach}{if $smarty.foreach.foo.show}-show{else}-noshow{/if}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x name=foo from=$foo}{$x}{foreachelse}else{/foreach}{if $smarty.foreach.foo.show}-show{else}-noshow{/if}
+>>> data.json
+{"x":"x","y":"y","foo":[]}
+---
+{foreach item=x from=$foo}{$x}{foreachelse}else{/foreach}{if $x@show}-show{else}-noshow{/if}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach item=x from=$foo}{$x}{foreachelse}else{/foreach}{if $x@show}-show{else}-noshow{/if}
+>>> data.json
+{"x":"x","y":"y","foo":[]}
+---
+{foreach $foo x y foo}{$y}.{$x},{foreachelse}else{/foreach}total{$smarty.foreach.foo.total}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{$x = "hallo"}{$bar=[1,2,3]}{foreach $foo as $x}outer={$x@index}.{$x}#{foreach $bar as $x}inner={$x@index}.{$x}{/foreach}##{/foreach}###{$x}
+>>> data.json
+{"x":"x","y":"y","foo":[9,10,11]}
+---
+{foreach $foo as $x}{$x}{foreachelse}else{/foreach}
+>>> data.json
+{"x":"x","y":"y"}
+---
+{foreach $foo as $x}{$x}{foreachelse}else{/foreach}
+>>> data.json
+{"x":"x","y":"y","foo":[]}
+---
+{foreach item=x from=$foo}{$x}{/foreach}
+>>> data.json
+{"foo":[1,2,3]}
+---
+{nocache}{foreach item=x from=$foo}{$x}{/foreach}{/nocache}
+>>> data.json
+{"foo":[1,2,3]}
+---
+{foreach $foo as $x}{$x} {/foreach}
+>>> data.json
+{"foo":[1,2]}
+---
+{foreach $foo as $x nocache}{$x} {/foreach}
+>>> data.json
+{"foo":[1,2]}
+---
+{foreach $foo as $x name=bar}{$x} {/foreach}
+>>> data.json
+{"foo":[1,2]}
+---
+{foreach $foo as $x name=bar}{$x} {/foreach}
+>>> data.json
+{"foo":[9,8]}
+---
+{strip}
+{$x = "hallo"}
+{foreach $foo as $x}
+    outer={$x@index}#{$x}
+{foreach $bar as $x}
+    inner={$x@index}#{$x}
+{/foreach}##
+{/foreach}
+###{$x}
+>>> data.json
+{"foo":[9,8],"bar":[4,10]}
+---
+{strip}
+{$x = 'hallo'}
+{foreach from=$foo item=x key=y name='b'}
+    outer={$smarty.foreach.b.index}#{$y}-{$x}
+{foreach from=$bar item=x name='b'}
+    inner={$smarty.foreach.b.iteration}#{$y}-{$x}
+{/foreach}##
+{/foreach}
+###{$x}
+>>> data.json
+{"foo":[9,8],"bar":[4,10]}
+---
+{strip}
+{foreach [1,2,3,4,5] as $i}
+    {if $i == 3}{break}{/if}
+    {$i}
+{/foreach}
+---
+{strip}
+{for $i=20;$i<22;$i++}
+{foreach ['a','b'] as $a}
+{foreach [1,2,3,4,5] as $i}
+    {if $i == 3}{break}{/if}
+    {$a}{$i}
+{/foreach}
+{/foreach}
+for{$i}{/for}
+---
+{strip}
+{for $i=20;$i<22;$i++}
+{foreach ['a','b'] as $a}
+{foreach [1,2,3,4,5] as $i}
+    {if $i == 3}{break 2}{/if}
+    {$a}{$i}
+{/foreach}
+{/foreach}
+for{$i}{/for}
+---
+{strip}
+{foreach [1,2,3,4,5] as $i}
+    {if $i == 3}{continue}{/if}
+    {$i}
+{/foreach}
+---
+{strip}
+{for $i=20;$i<22;$i++}
+{foreach ['a','b'] as $a}
+{foreach [1,2,3,4,5] as $i}
+    {if $i == 3}{continue}{/if}
+    {$a}{$i}
+{/foreach}
+{/foreach}
+for{$i}{/for}
+---
+{strip}
+{for $i=20;$i<22;$i++}
+{foreach ['a','b'] as $a}
+{foreach [1,2,3,4,5] as $i}
+    {if $i == 3}{continue 2}{/if}
+    {$a}{$i}
+{/foreach}
+{/foreach}
+for{$i}{/for}
+---
+{strip}
+{for $i=20;$i<22;$i++}
+{foreach ['a','b'] as $a}
+{foreach [1,2,3,4,5] as $i}
+    {if $i == 3}{continue 3}{/if}
+    {$a}{$i}
+{/foreach}
+{/foreach}
+for{$i}{/for}
+---
+{if !isset($smarty.foreach.name.index)}false{/if}
+---
+{if false}no{elseif !isset($smarty.foreach.name.index)}false{/if}
+---
+A{foreach from=$foo item='bar'}{$bar}{/foreach}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{foreach from=$foo item='bar'}
+{$bar}{/foreach}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{foreach from=$foo item='bar'}{$bar}
+{/foreach}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{foreach from=$foo item='bar'}
+{$bar}
+{/foreach}C
+>>> data.json
+{"foo":[1,2]}
+---
+A
+{foreach from=$foo item='bar'}{$bar}{/foreach}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{foreach from=$foo item='bar'}{$bar}{/foreach}
+C
+>>> data.json
+{"foo":[1,2]}
+---
+A{foreach from=$foo item='bar'}{$bar}{foreachelse}D{/foreach}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{foreach from=$foo item='bar'}{$bar}
+{foreachelse}D{/foreach}C
+>>> data.json
+{"foo":[1,2]}
+---
+{foreach from=$foo item='bar' name='buh'}{$bar}{/foreach}A{$smarty.foreach.buh.total}C
+>>> data.json
+{"foo":[1,2]}
+---
+{foreach from=$foo item='bar' name='buh'}{$bar}{/foreach}A
+{$smarty.foreach.buh.total}C
+>>> data.json
+{"foo":[1,2]}
+---
+{foreach from=$foo item='bar' name='buh'}{$bar}{/foreach}A{$smarty.foreach.buh.total}
+C
+>>> data.json
+{"foo":[1,2]}
+---
+{foreach from=$foo item='bar'}{$bar}{foreachelse}A{$buh}B{/foreach}
+>>> data.json
+{"foo":[],"buh":"buh"}
+---
+{foreach from=$foo item='bar'}{$bar}{foreachelse}
+A{$buh}B{/foreach}
+>>> data.json
+{"foo":[],"buh":"buh"}
+---
+{foreach from=$foo item='bar'}{$bar}{foreachelse}A{$buh}
+B{/foreach}
+>>> data.json
+{"foo":[],"buh":"buh"}
+---
+{foreach from=$foo item='bar'}{$bar}{foreachelse}
+A{$buh}
+B{/foreach}
+>>> data.json
+{"foo":[],"buh":"buh"}
+---
+{foreach from=$foo item='bar'}{$bar}{foreachelse}{$buh}
+B{/foreach}
+>>> data.json
+{"foo":[],"buh":"buh"}
+---
+{foreach from=$foo item='bar'}{$bar}{foreachelse}{$buh}{/foreach}
+>>> data.json
+{"foo":[],"buh":"buh"}
+---
+{function name=functest default='default'}{$default} {$param}{/function}{call name=functest param='param'} {call name=functest param=$param} {call name=functest param=$param default=$default}
+>>> data.json
+{"param":1,"default":2}
+---
+{function name=functest default='default'}{$default} {$param}{$foo = $param scope=local}{/function}{call name=functest param='param'} {call name=functest param=$param} {call name=functest param=$param default=$default}
+>>> data.json
+{"param":1,"default":2}
+---
+{function name=functest default='default'}{$default} {$param nocache}{/function}{call name=functest param='param'} {call name=functest param=$param} {call name=functest param=$param default=$default}
+>>> data.json
+{"param":1,"default":2}
+---
+{function name=functest default='default'}{$default} {$param nocache}{/function}{call name=functest param='param'} {call name=functest param=$param} {call name=functest param=$param default=$default}
+>>> data.json
+{"param":4,"default":8}
+---
+{function name=functestplugins}{counter start=$start1} {counter start=$start nocache}{/function}{call name=functestplugins start=2}{call name=functestplugins start=$start}
+>>> data.json
+{"start":5,"start1":15}
+---
+{function name=functestplugins}{counter start=$start1} {counter start=$start nocache}{/function}{call name=functestplugins start=2}{call name=functestplugins start=$start}
+>>> data.json
+{"start":3,"start1":13}
+---
+{function name=functestplugins}{counter start=$start1} {counter start=$start nocache}{/function}{call name=functestplugins start=2}{call name=functestplugins start=$start}
+>>> data.json
+{"start":6,"start1":16}
+---
+{function name=functestplugins}{counter start=$start1} {counter start=$start nocache}{/function}{call name=functestplugins start=2}{call name=functestplugins start=$start}
+>>> data.json
+{"start":8,"start1":18}
+---
+{function name=functest2 default='default'}{$default} {$param}{/function}{call name=functest2 param='param'} {call name=functest2 param='param2'} {call name=functest2 param='param2' default='passed'} {call name=functest2 param='param'}
+---
+{function name=functest4 loop=0}{$loop}{if $loop < 5}{call name=functest4 loop=$loop+1}{/if}{/function}{call name=functest4}
+---
+{function name=functest4 loop=0}{$loop}{if $loop < 5}{call name=functest4 loop=$loop+1}{/if}{/function}{include file='test_inherit_function_tag.tpl'}
+>>> test_inherit_function_tag.tpl
+{call name=functest4}
+---
+{include file='test_define_function_tag.tpl'}{include file='test_inherit_function_tag6.tpl'}
+>>> test_inherit_function_tag6.tpl
+{call name=functest6i}
+>>> test_define_function_tag.tpl
+{function name=functest6i loop=0}{$loop}{if $loop < 5}{call name=functest6i loop=$loop+1}{/if}{/function}
+---
+{include file='template_function_lib.tpl'}{call name=template_func1}
+>>> template_function_lib.tpl
+{function name=template_func1 default='d1'}{$foo|escape} {nocache}{$foo|escape}{/nocache} {/function}
+
+>>> data.json
+{"foo":"foo"}
+---
+{include file='template_function_lib.tpl'}{call name=template_func1}
+>>> template_function_lib.tpl
+{function name=template_func1 default='d1'}{$foo|escape} {nocache}{$foo|escape}{/nocache} {/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{include file='template_function_lib.tpl'}{call 'template_func1' nocache}
+>>> template_function_lib.tpl
+{function name=template_func1 default='d1'}{$foo|escape} {nocache}{$foo|escape}{/nocache} {/function}
+
+>>> data.json
+{"foo":"foo"}
+---
+{include 'simple_function_lib.tpl'}A{call name='simple' bar=$foo}C
+>>> simple_function_lib.tpl
+{function name=simple}{$bar}{/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{include 'simple_function_lib.tpl'}A
+{call name='simple' bar=$foo}C
+>>> simple_function_lib.tpl
+{function name=simple}{$bar}{/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{include 'simple_function_lib.tpl'}A
+{call name='simple' bar=$foo}
+C
+>>> simple_function_lib.tpl
+{function name=simple}{$bar}{/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{include 'simple_function_lib.tpl'}A
+
+{call name='simple' bar=$foo}
+
+C
+>>> simple_function_lib.tpl
+{function name=simple}{$bar}{/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}{$bar}{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A{$bar}C{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A
+{$bar}C{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A{$bar}
+C{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A
+{$bar}
+C{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}{$foo}{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A{$foo}C{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A
+{$foo}C{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A{$foo}
+C{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A
+{$foo}
+C{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{include 'simple_function_lib.tpl'}A{call name='simple' bar=$foo}C
+>>> simple_function_lib.tpl
+{function name=simple}{$bar}{/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{include 'simple_function_lib.tpl'}A
+{call name='simple' bar=$foo}C
+>>> simple_function_lib.tpl
+{function name=simple}{$bar}{/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{include 'simple_function_lib.tpl'}A
+{call name='simple' bar=$foo}
+C
+>>> simple_function_lib.tpl
+{function name=simple}{$bar}{/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{include 'simple_function_lib.tpl'}A
+
+{call name='simple' bar=$foo}
+
+C
+>>> simple_function_lib.tpl
+{function name=simple}{$bar}{/function}
+
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}{$bar}{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A{$bar}C{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A
+{$bar}C{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A{$bar}
+C{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A
+{$bar}
+C{/function}{call name='simple' bar=$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}{$foo}{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A{$foo}C{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A
+{$foo}C{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A{$foo}
+C{/function}{call name='simple'}
+>>> data.json
+{"foo":"bar"}
+---
+{function name=simple}A
+{$foo}
+C{/function}{call name='simple'}
+>>> data.json
+{"foo":"foo"}
+---
+{function blah}gribus{/function}
+{call name=blah}
+---
+{function name=blah}gribus{/function}
+{blah}
+---
+{function blah}gribus{/function}
+{blah}
+---
+{if 0<1}yes{/if}
+---
+{if false}false{elseif 0<1}yes{/if}
+---
+{if 2<1}yes{else}no{/if}
+---
+{if 2<1}yes{elseif 4<5}yes1{else}no{/if}
+---
+{if 2<1}yes{elseif 6<5}yes1{else}no{/if}
+---
+{if false}false{elseif true}yes{else}no{/if}
+---
+{if false}yes{else}no{/if}
+---
+{if !(1<2)}yes{else}no{/if}
+---
+{if not (true)}yes{else}no{/if}
+---
+{if 1 == 1}yes{else}no{/if}
+---
+{if 1 EQ 1}yes{else}no{/if}
+---
+{if 1 eq 1}yes{else}no{/if}
+---
+{$foo=true}{if $foo===true}yes{else}no{/if}
+---
+{$foo=true}{if $foo!==true}yes{else}no{/if}
+---
+{if 1 > 0}yes{else}no{/if}
+---
+{if $x=1}yes{else}no{/if}{$x}
+---
+{$x=0}{if $x++}yes{else}no{/if} {$x}
+---
+{$x=[1,2]}{if $x[] = 7}{$x|var_export:true}{else}no{/if}
+---
+{$x=[1,2]}{if $x[]['a'] = 7}{$x|var_export:true}{else}no{/if}
+---
+{$foo='foo'}{$bar='bar'}{if $bar = "new_{$foo|default:''}"}yes-{else}no{/if}{$bar}
+>>> data.json
+{"bar":"buh"}
+---
+{$foo='foo'}{$bar='bar'}{if false}false{elseif $bar = "new_{$foo|default:''}"}yes-{else}no{/if}{$bar}
+>>> data.json
+{"bar":"buh"}
+---
+{$foo='foo'}{$bar='bar'}{if false}false{elseif $bar[3] = "new_{$foo|default:''}"}yes-{else}no{/if}{$bar[0]}-{$bar[3]}
+>>> data.json
+{"bar":"buh"}
+---
+{$x=0}{if $x}yes{else}no{/if}
+---
+{$x=1}{if $x}yes{else}no{/if}
+---
+{if $x=true}yes{else}no{/if}
+---
+{if $x=false}yes{else}no{/if}
+---
+{if 3 ge strlen("foo")}yes{else}no{/if}
+---
+{if isset($foo)}yes{else}no{/if}
+---
+{$foo=1}{if isset($foo)}yes{else}no{/if}
+---
+{$foo=1}{if !isset($foo)}yes{else}no{/if}
+---
+{$foo=''}{if empty($foo)}yes{else}no{/if}
+---
+{$foo='foo'}{if empty($foo)}yes{else}no{/if}
+---
+{if 6 is div by 3}yes{else}no{/if}
+---
+{if 6 is not div by 3}yes{else}no{/if}
+---
+{if 6 is even}yes{else}no{/if}
+---
+{if 6 is not even}yes{else}no{/if}
+---
+{if 3 is odd}yes{else}no{/if}
+---
+{if 3 is not odd}yes{else}no{/if}
+---
+{$foo=3}{if 3 is odd by $foo}yes{else}no{/if}
+---
+{$foo=3}{$bar=6}{if $bar is not odd by $foo}yes{else}no{/if}
+>>> data.json
+{"bar":"buh"}
+---
+{$foo=3}{$bar=3}{if 3+$bar is not odd by $foo}yes{else}no{/if}
+>>> data.json
+{"bar":"buh"}
+---
+{$foo=2}{$bar=6}{if (3+$bar) is not odd by ($foo+1)}yes{else}no{/if}
+>>> data.json
+{"bar":"buh"}
+---
+{if strlen("hello world") ===  11}yes{else}no{/if}
+---
+{if 0>1}yes{else}no{/if}
+---
+{if 1 GT 0}yes{else}no{/if}
+---
+{if 0 gt 1}yes{else}no{/if}
+---
+{if 1 >= 0}yes{else}no{/if}
+---
+{if 1>=1}yes{else}no{/if}
+---
+{if 1 GE 1}yes{else}no{/if}
+---
+{if 0 ge 1}yes{else}no{/if}
+---
+{if 0 < 0}yes{else}no{/if}
+---
+{if 0<1}yes{else}no{/if}
+---
+{if 0 <= 0}yes{else}no{/if}
+---
+{if 0<=1}yes{else}no{/if}
+---
+{if 1 LE 0}yes{else}no{/if}
+---
+{if 0 le 1}yes{else}no{/if}
+---
+{if 1 != 1}yes{else}no{/if}
+---
+{if 1!=2}yes{else}no{/if}
+---
+{if 1 NE 1}yes{else}no{/if}
+---
+{if 1 ne 2}yes{else}no{/if}
+---
+{if 1 === "1"}yes{else}no{/if}
+---
+{if "1" === "1"}yes{else}no{/if}
+---
+{if 1 > 0 && 5 < 6}yes{else}no{/if}
+---
+{if 1 > 0&&5 < 6}yes{else}no{/if}
+---
+{if 1 > 0 AND 5 > 6}yes{else}no{/if}
+---
+{if (1 > 0) and (5 < 6)}yes{else}no{/if}
+---
+{if 1 > 0 || 7 < 6}yes{else}no{/if}
+---
+{if 1 > 0||5 < 6}yes{else}no{/if}
+---
+{if 1 > 0 OR 5 > 6}yes{else}no{/if}
+---
+{if (0 > 0) or (9 < 6)}yes{else}no{/if}
+---
+{if ((7>8)||(1 > 0)) and (5 < 6)}yes{else}no{/if}
+---
+{if {counter start=1} == 1}yes{else}no{/if}
+---
+{if false}false{elseif {counter start=1} == 1}yes{else}no{/if}
+---
+{if {counter start=1} == 0}false{elseif {counter} == 2}yes{else}no{/if}
+---
+{include $file caching}
+>>> testIfNoCache_Var1.tpl
+{if $foo}yes{else}no{/if}
+>>> data.json
+{"file":"testIfNoCache_Var1.tpl","foo":true}
+---
+{include $file caching}
+>>> testIfNoCache_Var2.tpl
+{$bar=$foo}{if $bar}yes{else}no{/if}
+>>> data.json
+{"file":"testIfNoCache_Var2.tpl","foo":true}
+---
+{include $file caching}
+>>> testIfNoCache_Var3.tpl
+{if $bar=$foo}yes{else}no{/if}{$bar}
+>>> data.json
+{"file":"testIfNoCache_Var3.tpl","foo":1}
+---
+{include $file caching}
+>>> testIfNoCache_Var4.tpl
+{if $bar2=$bar+3}yes{else}no{/if}{$bar2}
+>>> data.json
+{"file":"testIfNoCache_Var4.tpl","bar":4,"bar2":4}
+---
+A{if false}false{elseif true}{$bar}{/if}C
+>>> data.json
+{"bar":"bar"}
+---
+A{if false}false{elseif true}
+{$bar}{/if}C
+>>> data.json
+{"bar":"bar"}
+---
+A{if false}false{elseif true}{$bar}
+{/if}C
+>>> data.json
+{"bar":"bar"}
+---
+A{if false}false{elseif true}
+{$bar}
+{/if}C
+>>> data.json
+{"bar":"bar"}
+---
+A
+{if false}false{elseif true}{$bar}{/if}C
+>>> data.json
+{"bar":"bar"}
+---
+A{if false}false{elseif true}{$bar}{/if}
+C
+>>> data.json
+{"bar":"bar"}
+---
+A{if false}false{elseif true}{$bar}{else}D{/if}C
+>>> data.json
+{"bar":"bar"}
+---
+A{if false}false{elseif true}{$bar}
+{else}D{/if}C
+>>> data.json
+{"bar":"bar"}
+---
+{if false}false{else}A{$bar}B{/if}
+>>> data.json
+{"bar":"bar"}
+---
+{if false}false{else}
+A{$bar}B{/if}
+>>> data.json
+{"bar":"bar"}
+---
+{if false}false{else}A{$bar}
+B{/if}
+>>> data.json
+{"bar":"bar"}
+---
+{if false}false{else}
+A{$bar}
+B{/if}
+>>> data.json
+{"bar":"bar"}
+---
+{if false}false{else}{$bar}
+B{/if}
+>>> data.json
+{"bar":"bar"}
+---
+{if false}false{else}{$bar}{/if}
+>>> data.json
+{"bar":"bar"}
+---
+I1{include file='test_include_001_2.tpl'}
+>>> test_include_001_2.tpl
+I2{include file='test_include_001_3.tpl'}
+>>> test_include_001_3.tpl
+I3
+---
+I1{include file='test_include_001_2.tpl' cache_lifetime=30}
+>>> test_include_001_2.tpl
+I2{include file='test_include_001_3.tpl'}
+>>> test_include_001_3.tpl
+I3
+---
+I1{include file='test_include_001_2V3.tpl' cache_lifetime=30}
+>>> test_include_001_2V3.tpl
+I2{include file='test_include_001_3.tpl' nocache}
+>>> test_include_001_3.tpl
+I3
+---
+{include file='helloworld.tpl'}
+>>> helloworld.tpl
+hello world
+---
+{$foo}
+
+{include file="helloworld.tpl"}
+>>> helloworld.tpl
+hello world
+>>> data.json
+{"foo":"foo"}
+---
+{include file="helloworld.tpl" assign=foo}
+>>> helloworld.tpl
+hello world
+---
+{assign var=foo value=bar}{include file="helloworld.tpl" assign=foo}{$foo}
+>>> helloworld.tpl
+hello world
+---
+{include file='test_include_pass_vars2_sub.tpl' myvar1=1 myvar2=2}
+>>> test_include_pass_vars2_sub.tpl
+{$myvar1}{$myvar2}
+---
+before {$foo} {$bar}<br>
+{if $foo < 3}{include 'test_recursive_includes.tpl' foo=$foo+1}{/if}after {$foo} {$bar}<br>
+
+>>> test_recursive_includes.tpl
+before {$foo} {$bar}<br>
+{if $foo < 3}{include 'test_recursive_includes.tpl' foo=$foo+1}{/if}after {$foo} {$bar}<br>
+
+>>> data.json
+{"foo":1,"bar":"bar"}
+---
+before {$foo} {$bar}<br>
+{if $foo < 4}{include 'test_recursive_includes_pass.tpl' foo=$foo+1}{/if}after {$foo} {$bar}<br>
+
+>>> test_recursive_includes_pass.tpl
+{include 'test_recursive_includes2.tpl' foo=$foo+1}
+>>> test_recursive_includes2.tpl
+before {$foo} {$bar}<br>
+{if $foo < 4}{include 'test_recursive_includes_pass.tpl' foo=$foo+1}{/if}after {$foo} {$bar}<br>
+
+>>> data.json
+{"foo":1,"bar":"bar"}
+---
+A{include file='include_spacing2.tpl'}B
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A {include file='include_spacing2.tpl'}B
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing2.tpl'}
+B
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{include file='include_spacing2.tpl'}
+B
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing2.tpl'}B
+C
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing3.tpl'}B
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A {include file='include_spacing3.tpl'}B
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing3.tpl'}
+B
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{include file='include_spacing3.tpl'}
+B
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing3.tpl'}B
+C
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing2.tpl'}B
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A {include file='include_spacing2.tpl'}B
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing2.tpl'}
+B
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{include file='include_spacing2.tpl'}
+B
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing2.tpl'}B
+C
+>>> include_spacing2.tpl
+ {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing3.tpl'}B
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A {include file='include_spacing3.tpl'}B
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing3.tpl'}
+B
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A
+{include file='include_spacing3.tpl'}
+B
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{include file='include_spacing3.tpl'}B
+C
+>>> include_spacing3.tpl
+{$foo}
+>>> data.json
+{"foo":"foo"}
+---
+<br>root {nocache}{$foo + 2}{/nocache}{$bar}
+{include file='test_nocache_tag_include.tpl'}
+>>> test_nocache_tag_include.tpl
+<br>include {nocache}{$foo + 4}{/nocache}{$bar}
+>>> data.json
+{"foo":0,"bar":"A"}
+---
+{section name=bar loop=$foo}{$foo[bar]}{/section}
+>>> data.json
+{"foo":[0,1,2,3,4,5,6,7,8,9]}
+---
+{section name=bar loop=$foo start=$i}{$foo[bar]}{sectionelse} else {/section}
+>>> data.json
+{"foo":[0,1,2,3,4,5,6,7,8,9]}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse}else{/section}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse} else {/section}
+>>> data.json
+{"foo":[0,1,2,3,4,5,6,7,8,9]}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse} else {/section}total{$smarty.section.bar.total}
+>>> data.json
+{"foo":[0,1,2,3,4,5,6,7,8,9]}
+---
+{section name=bar loop=$foo}{$smarty.section.bar.index}{$smarty.section.bar.iteration}{sectionelse} else {/section}
+>>> data.json
+{"foo":[0,1,2,3,4,5,6,7,8,9]}
+---
+A{section name=bar loop=$foo}{$foo[bar]}{/section}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{section name=bar loop=$foo}
+{$foo[bar]}{/section}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{section name=bar loop=$foo}{$foo[bar]}
+{/section}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{section name=bar loop=$foo}
+{$foo[bar]}
+{/section}C
+>>> data.json
+{"foo":[1,2]}
+---
+A
+{section name=bar loop=$foo}{$foo[bar]}{/section}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{section name=bar loop=$foo}{$foo[bar]}{/section}
+C
+>>> data.json
+{"foo":[1,2]}
+---
+A{section name=bar loop=$foo}{$foo[bar]}{sectionelse}D{/section}C
+>>> data.json
+{"foo":[1,2]}
+---
+A{section name=bar loop=$foo}{$foo[bar]}
+{sectionelse}D{/section}C
+>>> data.json
+{"foo":[1,2]}
+---
+{section loop=$foo name='bar'}{$foo[bar]}{/section}A{$smarty.section.bar.total}C
+>>> data.json
+{"foo":[1,2]}
+---
+{section loop=$foo name='bar'}{$foo[bar]}{/section}A
+{$smarty.section.bar.total}C
+>>> data.json
+{"foo":[1,2]}
+---
+{section loop=$foo name='bar'}{$foo[bar]}{/section}A{$smarty.section.bar.total}
+C
+>>> data.json
+{"foo":[1,2]}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse}A{$bar}B{/section}
+>>> data.json
+{"foo":[],"bar":"bar"}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse}
+A{$bar}B{/section}
+>>> data.json
+{"foo":[],"bar":"bar"}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse}A{$bar}
+B{/section}
+>>> data.json
+{"foo":[],"bar":"bar"}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse}
+A{$bar}
+B{/section}
+>>> data.json
+{"foo":[],"bar":"bar"}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse}{$bar}
+B{/section}
+>>> data.json
+{"foo":[],"bar":"bar"}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse}{$bar}{/section}
+>>> data.json
+{"foo":[],"bar":"bar"}
+---
+{section name=customer loop=$contacts}
+name: {$contacts[customer].name}
+home: {$contacts[customer].home}
+cell: {$contacts[customer].cell}
+e-mail: {$contacts[customer].email}
+{/section}
+>>> data.json
+{"contacts":[{"name":"John Smith","home":"555-555-5555","cell":"666-555-5555","email":"john@myexample.com"},{"name":"Jack Jones","home":"777-555-5555","cell":"888-555-5555","email":"jack@myexample.com"},{"name":"Jane Munson","home":"000-555-5555","cell":"123456","email":"jane@myexample.com"}]}
+---
+{$foo}{setfilter htmlspecialchars} {$foo}{$foo nocache}{setfilter escape:"mail"} {$foo}{$foo nocache}{/setfilter} {$foo}{/setfilter} {$foo}
+>>> data.json
+{"foo":"<a@b.c>"}
+---
+{$foo}{setfilter htmlspecialchars} {$foo}{$foo nocache}{setfilter escape:"mail"} {$foo}{$foo nocache}{/setfilter} {$foo}{/setfilter} {$foo}
+>>> data.json
+{"foo":"<e@f.d>"}
+---
+{$foo}{setfilter htmlspecialchars} {$foo}{setfilter escape:"mail"} {$foo}{/setfilter} {$foo}{/setfilter} {$foo}
+>>> data.json
+{"foo":"<a@b.c>"}
+---
+{strip}
+    foo
+    bar  buh
+
+
+>>> data.json
+{}
+---
+{strip}
+
+   <div style="float: right; cursor: url;">[<a
+    onmouseover="this.style.cursor='pointer'"
+    onmouseup="document.getElementById('screenEdit_($screen.id)').style.display='none'">X</a>]</div>
+
+
+   foo
+    bar
+
+>>> data.json
+{}
+---
+{strip}
+
+    <ul>
+        <li>
+            <a href="#">BlaBla</a>
+        </li>
+        <li>
+            <a href="#">BlaBla</a>
+        </li>
+    </ul>
+
+>>> data.json
+{}
+---
+{strip}
+
+            <textarea>
+
+                some text
+
+            </textarea>   foo
+    bar
+
+>>> data.json
+{}
+---
+{strip}
+
+    <b><c>c</c></b>
+
+>>> data.json
+{}
+---
+{strip}
+
+    <b> <c>c</c></b>
+
+>>> data.json
+{}
+---
+{strip}
+
+    <b>
+<c>c</c></b>
+
+>>> data.json
+{}
+---
+{strip}
+{$foo=1}
+    <b>{$foo}<c>c</c></b>
+
+>>> data.json
+{}
+---
+{strip}
+{$foo=1}
+    <b>{$foo} <c>c</c></b>
+
+>>> data.json
+{}
+---
+{strip}
+{$foo=1}
+    <b>
+{$foo} <c>c</c></b>
+
+>>> data.json
+{}
+---
+{strip}
+
+<span>#</span>{'Text'}<span>#</span>
+
+>>> data.json
+{}
+---
+{strip}
+
+<span>#</span> {'Text'}
+
+>>> data.json
+{}
+---
+{strip}
+
+<b></b><c></c>
+---
+{strip}
+{'Var'}
+<b></b> <c></c>
+---
+{strip}
+{'Var'}
+ <b></b> <c></c>
+---
+{strip}
+
+<b></b>  <c></c>
+---
+{strip}
+
+<b></b>
+  <c></c>
+---
+{strip}
+
+<b>
+  {* a comment *}
+   <c>
+---
+{$x=0}{while $x<10}{$x}{$x=$x+1}{/while}
+---
+{$x=5}{while $x=$x-1}{$x}{/while}
+---
+A{while $foo=$foo-1}{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}
+{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo}
+{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}
+{$foo}
+{/while}C
+>>> data.json
+{"foo":3}
+---
+A
+{while $foo=$foo-1}{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo}{/while}
+C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo}{break}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo}
+{break}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo}{break}
+{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{if $foo === 2}{continue}{/if}{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{if $foo === 2}{continue}
+{/if}{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{if $foo === 2}
+{continue}
+{/if}{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}
+{continue}{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{continue}
+{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{break}
+{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo}{continue}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo}{continue}
+{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo}
+{continue}
+{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1}{$foo} {continue} {/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1} {continue}{$foo}{/while}C
+>>> data.json
+{"foo":3}
+---
+A{while $foo=$foo-1} {/while}C
+>>> data.json
+{"foo":3}
+---
+A{while !isset($x)}{$foo}{$x=1}{/while}C
+>>> data.json
+{"foo":3}
+---
+{while $foo=$foo-1}
+{$foo}{/while}
+>>> data.json
+{"foo":3}
+---
+{while $foo=$foo-1 nocache}
+{$foo}{/while}
+>>> data.json
+{"foo":3}
+---
+{$x=1}{while isset($foo[$x])}
+{$foo[$x]}{$x++}{/while}
+>>> data.json
+{"foo":[1,2,3]}
+---
+{$x=1 nocache}{while isset($foo[$x])}
+{$foo[$x]}{$x++}{/while}
+>>> data.json
+{"foo":[1,2,3]}
+---
+{$x=0 nocache}{while $foo[$x] <= 3}
+{$foo[$x]}{$x++}{/while}
+>>> data.json
+{"foo":[1,2,3,4,5]}
+---
+{$x=0 nocache}{while $foo[$x]}
+{$foo[$x]}{$x++}{/while}
+>>> data.json
+{"foo":[1,2,false,4,5]}
+---
+{#text#}
+---
+{#line#}
+---
+{#title#} {#sec1#} {#sec2#}
+---
+{#title#} {#sec#}
+---
+{#title#}{#hiddentext#}
+---
+{#foo#}
+---
+{$smarty.cookies.fooBar nocache}
+---
+{$smarty.cookies.$foo}
+>>> data.json
+{"foo":"fooBarVar"}
+---
+{$smarty.cookies.fooBar|strlen nocache}
+---
+start <{* comment *}>hello <{if true}><{"world"}><{/if}> end
+>>> settings.json
+{"left":"<{","right":"}>"}
+---
+<-<-{* comment *}-><-{if true}-><-{"hello world"}-><-{/if}->->
+>>> settings.json
+{"left":"<-{","right":"}->"}
+---
+<--{* comment *}--><--{if true}--><--{"hello world"}--><--{/if}-->
+>>> settings.json
+{"left":"<--{","right":"}-->"}
+---
+{{* comment *}}{{if true}}{{"hello world"}}{{/if}}
+>>> settings.json
+{"left":"{{","right":"}}"}
+---
+{=assign var=foo value="hello world" nocache=}{=$foo=}
+>>> settings.json
+{"left":"{=","right":"=}"}
+---
+{^assign var=foo value="hello world" nocache^}{^$foo^}
+>>> settings.json
+{"left":"{^","right":"^}"}
+---
+{$foo="Hello World"}{$foo}
+---
+{$bar=1}{$foo="Hello {$bar+2} World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$bar='blah'}{$foo="Hello $bar World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$bar='blah'}{$buh='wow'}{$foo="Hello $bar$buh World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$bar='blah'}{$foo="Hello `$bar`.test World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$bar='blah'}{$buh='buh'}{$foo="Hello `$bar``$buh`.test World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$barbuh='blah'}{$buh='buh'}{$foo="Hello `$bar{$buh}`.test World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$bar[1][2]='blah'}{$foo="Hello `$bar.1.2`.test World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$bar[1][2]='blah'}{$foo="Hello `$bar[1][2]`.test World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$a=1}{"`$a+1`"}
+---
+{$foo="Hello {counter start=3} World"}{$foo}
+---
+{$foo="Hello {counter start=2}{counter} World"}{$foo}
+---
+{$x=1}{$y=2}{$z=true}{"Hello{if $z} {$x} {else}{$y}{/if}World"}
+---
+{$bar='blah'}{$foo="Hello {$bar}.test World"}{$foo}
+>>> data.json
+{"bar":"buh"}
+---
+{$foo="Hello \" World"}{$foo}
+---
+{$foo="Hello 'World'"}{$foo}
+---
+{$foo="Hello {'World'} Test"}{$foo}
+---
+{$foo=""}{$foo}
+---
+{"{if true}hello world{/if}"}
+---
+{function name=f}X{$v|replace:')':'!' nocache}Y{/function}{call name=f v='a)b)c'}
+
+>>> data.json
+{}
+---
+{html_options name=$p options=[1=>"a"]}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_options name="n" id=$p options=[1=>"a"]}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_options name="n" class=$p options=[1=>"a"]}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_options id=$p options=[1=>"a"]}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_options class=$p options=[1=>"a"]}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_date time="2020-05-06" prefix=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_date time="2020-05-06" field_array=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_date time="2020-05-06" all_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_date time="2020-05-06" year_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_date time="2020-05-06" month_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_date time="2020-05-06" day_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_date time="2020-05-06" day_format=$fmt}
+>>> data.json
+{"fmt":"x\"><b>%d"}
+---
+{html_select_date time="2020-05-06" day_value_format=$fmt}
+>>> data.json
+{"fmt":"x\"><b>%d"}
+---
+{html_select_date time="2020-05-06" year_as_text=true prefix=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_time time="10:20:30" prefix=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_time time="10:20:30" field_array=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_time time="10:20:30" all_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_time time="10:20:30" hour_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_time time="10:20:30" minute_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_time time="10:20:30" second_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_time time="10:20:30" use_24_hours=false meridian_empty=$p}
+>>> data.json
+{"p":"x\"><b>"}
+---
+{html_select_time time="10:20:30" hour_format=$fmt}
+>>> data.json
+{"fmt":"x\"><b>%d"}
+---
+{html_select_time time="10:20:30" hour_value_format=$fmt}
+>>> data.json
+{"fmt":"x\"><b>%d"}
+---
+{html_select_time time="10:20:30" minute_format=$fmt}
+>>> data.json
+{"fmt":"x\"><b>%d"}
+---
+{html_select_time time="10:20:30" minute_value_format=$fmt}
+>>> data.json
+{"fmt":"x\"><b>%d"}
+---
+{html_select_time time="10:20:30" second_format=$fmt}
+>>> data.json
+{"fmt":"x\"><b>%d"}
+---
+{html_select_time time="10:20:30" second_value_format=$fmt}
+>>> data.json
+{"fmt":"x\"><b>%d"}
+---
+{html_select_date time=$t year_as_text=true display_days=false display_months=false}
+>>> data.json
+{"t":{"Date_Year":"x\"><b>"}}
+---
+{html_select_date time="2020-05-06" field_array="f" prefix="p_" all_empty="&nbsp;"}{html_options name="n[]" options=[1=>"a"]}
+---
+{include file="parent.tpl"} {include file="child.tpl"} {include file="parent.tpl"}
+>>> child.tpl
+{extends file="parent.tpl"}
+{block name=message}CHILD{/block}
+>>> parent.tpl
+{block name=message}PARENT{/block}
+---
+{literal} {$foo} {/literal}
+---
+ { $foo} 
+>>> data.json
+{"foo":"literal"}
+---
+ {
+$foo} 
+>>> data.json
+{"foo":"literal"}
+---
+  { $foo} 
+>>> settings.json
+{"auto_literal":false}
+>>> data.json
+{"foo":"literal"}
+---
+{$x = 4}{$y = 5}{$x * $y} -- {20 / 5}
+---
+{$x = 4}{$y = 5}{math equation="x * y" x=$x y=$y} -- {math equation="20 / 5"}
+---
+{$x = 5}{$y = 4}{math equation="x - y + 1" x=$x y=$y} -- {math equation="5 - 4 + 1"}
+---
+{$x = 0}{$y = 2}{$z = 3}{math equation="max(x, y)" x=$x y=$y} -- {math equation="max(x, y, z)" x=$x y=$y z=$z}
+---
+{$x = 1}{$y = 2}{$z = 0}{math equation="min(x, y)" x=$x y=$y} -- {math equation="min(x, y, z)" x=$x y=$y z=$z}
+---
+{$x = 4}{$x|sin} -- {$y = sin($x)}{$y}
+---
+{$x = 4}{math equation="sin(x)" x=$x} -- {math equation="sin(x)" x=$x assign="y"}{$y}
+---
+{$x = 4}{$y = 5.5}{$x * $y} -- {20.5 / 5}
+---
+{$x = 4}{$y = 5.5}{math equation="x * y" x=$x y=$y} -- {math equation="20.5 / 5"}
+---
+{$x = 4}{$y = 5.5}{math equation="-2.0*(x+y)" x=$x y=$y} -- {math equation="-20.5 / -5"}
+---
+{$x = 4}{$y = 5.5}{$z = $x * $y}{$z|string_format:"%0.2f"} -- {$x = 20.5}{$y = 5}{$z = $x / $y}{$z|string_format:"%0.2f"}
+---
+{$x = 4}{$y = 5.5}{math equation="x * y" x=$x y=$y format="%0.2f"} -- {math equation="20.5 / 5" format="%0.2f"}
+---
+{$x = "4"}{$y = "5.5"}{$z = $x * $y}{$z|string_format:"%0.2f"} -- {$x = "20.5"}{$y = "5"}{$z = $x / $y}{$z|string_format:"%0.2f"}
+---
+{$x = "4"}{$y = "5.5"}{math equation="x * y" x=$x y=$y format="%0.2f"} -- {math equation="20.5 / 5" format="%0.2f"}
+---
+{$x = "0"}{math equation="x * rand()" x=$x}
+---
+{"hello world"|substr:0:-5|cat:"you"}
+---
+{"hello world"|strlen}
+---
+{$foo ="hello world"}{$foo|strlen}
+---
+{"hello world"|truncate:6}
+---
+{$foo=7}{"hello world"|truncate:$foo}
+---
+{$foo=10}{$bar='<>'}{"hello world"|truncate:$foo:$bar}
+>>> data.json
+{"bar":"buh"}
+---
+{"hello world"|truncate:6|strlen}
+---
+{"hello world"|truncate:6:"xx"|cat:"Smarty"}
+---
+{if "hello world"|truncate:6|strlen == 6}okay{/if}
+---
+{"hello world"|truncate:6|strlen + ("hello world"|truncate:8|strlen)}
+---
+{1.1*7.1|round}
+---
+{counter|truncate:5 start=100000}
+---
+{1 + [1,2,3]|count}
+---
+{$foo|testmodifier}
+>>> data.json
+{"foo":1}
+---
+{$foo|testmodifier}
+>>> data.json
+{"foo":3}
+---
+{strip}
+{assign var=samplearr value=[["list" => []],["list" => ["item"]]]}
+{foreach $samplearr as $v}
+    {section name=inner loop=$v.list}
+    {/section}
+    loop: {$v@iteration}
+    inner: {$smarty.section.inner.total}
+{/foreach}
+---
+{(2 === 2) ? '2 equals 2' : '2 ain\'t 2'}
+---
+{(3 == 3) ? '3 equals 3' : '3 ain\'t 3'}
+---
+{(4 !== 4) ? '4 ain\'t 4' : '4 equals 4'}
+---
+{strip}{if empty($var[0])} true {else} false {/IF}
+        ,{if empty($var[1])} true {else} false {/IF}
+        ,{if empty($var[2])} true {else} false {/IF}
+        ,{if empty($var[3])} true {else} false {/IF}
+        ,{if empty($var[4])} true {else} false {/IF}
+        ,{if empty($var[5])} true {else} false {/IF}
+        ,{if empty($var[6])} true {else} false {/IF}
+        ,{if empty($varr)} true {else} false {/IF}
+        
+>>> data.json
+{"var":[null,false,0,0.0,"",[]]}
+---
+{strip}{if empty(pass($var[0]))} true {else} false {/IF}
+        ,{if empty(pass($var[1]))} true {else} false {/IF}
+        ,{if empty(pass($var[2]))} true {else} false {/IF}
+        ,{if empty(pass($var[3]))} true {else} false {/IF}
+        ,{if empty(pass($var[4]))} true {else} false {/IF}
+        ,{if empty(pass($var[5]))} true {else} false {/IF}
+        
+>>> data.json
+{"var":[null,false,0,0.0,"",[]]}
+---
+{strip}{if empty(pass($var[0]))} true {else} false {/IF}
+        ,{if empty(pass($var[1]))} true {else} false {/IF}
+        ,{if empty(pass($var[2]))} true {else} false {/IF}
+        ,{if empty(pass($var[3]))} true {else} false {/IF}
+        ,{if empty(pass($var[4]))} true {else} false {/IF}
+        
+>>> data.json
+{"var":[true,1,0.1," ",[1]]}
+---
+{strip}{if isset($isNull)} true {else} false {/IF}
+        ,{if isset($isSet)} true {else} false {/IF}
+        ,{if isset($foo)} true {else} false {/IF}
+        ,{if isset($arr['isSet'])} true {else} false {/IF}
+        ,{if isset($arr['isNull'])} true {else} false {/IF}
+        ,{if isset($arr['foo'])} true {else} false {/IF}
+        ,{if isset(pass(null))} true {else} false {/IF}
+        ,{if isset(pass(1))} true {else} false {/IF}
+        
+>>> data.json
+{"isNull":null,"isSet":1,"arr":{"isNull":null,"isSet":1}}
+---
+{if isset($_GET["sscr6hr6cz34j6"])}true{else}false{/if}
+---
+{if isset(count(['hi']))}true{else}false{/if}
+---
+{if isset($_varsimpleA)}true{else}false{/if}
+>>> data.json
+{"_varsimpleA":1}
+---
+{if isset($varsimpleB)}true{else}false{/if}
+>>> data.json
+{"varsimpleB":0}
+---
+{if isset($varsimpleC)}true{else}false{/if}
+>>> data.json
+{"varsimpleC":null}
+---
+{if isset($_varsimpleA && varsimpleB)}true{else}false{/if}
+>>> data.json
+{"_varsimpleA":1}
+---
+{if isset($_varsimpleA && varsimpleC)}true{else}false{/if}
+>>> data.json
+{"_varsimpleA":1}
+---
+{if isset($_varsimple{$key})}true{else}false{/if}
+>>> data.json
+{"key":"A"}
+---
+{$a = count($value)}{$a}
+>>> data.json
+{"value":[1,2,3]}
+---
+{$a = in_array("b", $value)}{$a}
+>>> data.json
+{"value":[1,"b",3]}
+---
+{$a = strlen(uniqid())}{$a}
+---
+{$a = date("Y", $value)}{$a}
+>>> data.json
+{"value":1893452400}
+---
+{$a = SuiteClass::sayHi($value)}{$a}
+>>> data.json
+{"value":"mario"}
+---
+{$a = pass($value)}{$a}
+>>> data.json
+{"value":"mario"}
+---
+{$a = 1}{$b = Closure::fromCallable($value)}{$a}
+>>> data.json
+{"value":"strlen"}
+---
+{if empty($a)}{else}b{/if}
+>>> data.json
+{"a":"a"}
+---
+{json_encode($a)}
+>>> data.json
+{"a":"a"}
+---
+{nl2br($a)}
+>>> data.json
+{"a":"a"}
+---
+{$a|nl2br}
+>>> data.json
+{"a":"a"}
+---
+{round($f, 1)}
+>>> data.json
+{"a":"a","f":3.14}
+---
+{$f|round}
+>>> data.json
+{"a":"a","f":3.14}
+---
+{str_repeat($a, 2)}
+>>> data.json
+{"a":"a"}
+---
+{$a|str_repeat:3}
+>>> data.json
+{"a":"a"}
+---
+{$a|strip_tags}
+>>> data.json
+{"a":"a"}
+---
+{$a|strlen}
+>>> data.json
+{"a":"a"}
+---
+{$a|substr:-1}
+>>> data.json
+{"a":"a"}
+---
+{$f|substr:-1}
+>>> data.json
+{"a":"a","f":3.14}
+---
+{$ar|count}
+>>> data.json
+{"a":"a","ar":[1,2]}
+---
+{count($ar)}
+>>> data.json
+{"a":"a","ar":[1,2]}
+---
+{foreach "."|explode:$f as $n}{$n}{/foreach}
+>>> data.json
+{"a":"a","f":3.14}
+---
+{"-"|implode:$ar}
+>>> data.json
+{"a":"a","ar":[1,2]}
+---
+{"-"|join:$ar}
+>>> data.json
+{"a":"a","ar":[1,2]}
+---
+{$f|wordwrap:2:"k":true}
+>>> data.json
+{"a":"a","f":3.14}
+---
+{$f|number_format:1:","}
+>>> data.json
+{"a":"a","f":3.14}
+---
+{if in_array(1, $ar)}yes{/if}
+>>> data.json
+{"a":"a","ar":[1,2]}
+---
+{if is_array($ar)}yes{/if}
+>>> data.json
+{"a":"a","ar":[1,2]}
+---
+{if time() gt 0}yes{/if}
+>>> data.json
+{"a":"a"}
+---
+{textformat wrap=40}
+
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+
+This is bar.
+
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+
+{/textformat}
+---
+{textformat wrap=40 indent=4}
+
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+
+This is bar.
+
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+
+{/textformat}
+---
+{textformat wrap=40 indent=4 indent_first=4}
+
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+
+This is bar.
+
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+
+{/textformat}
+---
+{textformat wrap=40 indent=4 indent_char="#"}
+
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+
+This is bar.
+
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+
+{/textformat}
+---
+{textformat wrap=40 indent=4 indent_first=4 indent_char="#"}
+
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+
+This is bar.
+
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+
+{/textformat}
+---
+{textformat wrap=40 indent=4 wrap_char="#"}
+
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+
+This is bar.
+
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+
+{/textformat}
+---
+{textformat style="email"}
+
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+This is foo.
+
+This is bar.
+
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+bar foo bar foo     foo.
+
+{/textformat}
+---
+{html_checkboxes name="id" options=$cust_radios selected=$customer_id separator="<br />"}
+>>> data.json
+{"customer_id":1001,"cust_radios":{"1000":"Joe Schmoe","1001":"Jack Smith","1002":"Jane Johnson","1003":"Charlie Brown"}}
+---
+{html_checkboxes name="id" values=$cust_ids output=$cust_names selected=$customer_id separator="<br />"}
+>>> data.json
+{"customer_id":1001,"cust_ids":[1000,1001,1002,1003],"cust_names":["Joe Schmoe","Jack Smith","Jane Johnson","Charlie Brown"]}
+---
+{html_checkboxes name="id" options=$cust_radios labels=false selected=$customer_id separator="<br />"}
+>>> data.json
+{"customer_id":1001,"cust_radios":{"1000":"Joe Schmoe","1001":"Jack Smith","1002":"Jane Johnson","1003":"Charlie Brown"}}
+---
+{html_checkboxes name="id" options=$cust_radios selected=$customer_id label_ids=true separator="<br />"}
+>>> data.json
+{"customer_id":1001,"cust_radios":{"1000":"Joe Schmoe","1001":"Jack Smith","1002":"Jane Johnson","work s ä":"Charlie Brown"}}
+---
+{html_checkboxes name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":"null","options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_checkboxes name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":null,"options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_checkboxes name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":0,"options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_checkboxes name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":"0","options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_checkboxes name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":"","options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_image file=$file width=$width height=$height href=$href path_prefix=$path_prefix}
+>>> data.json
+{"href":"\"><script>alert(1)</script>","file":"pic.jpg","width":44,"height":68,"path_prefix":""}
+---
+{html_image file=$file width=$width height=$height href=$href path_prefix=$path_prefix}
+>>> data.json
+{"width":"44\" onload=\"alert(1)","file":"pic.jpg","height":68,"href":"","path_prefix":""}
+---
+{html_image file=$file width=$width height=$height href=$href path_prefix=$path_prefix}
+>>> data.json
+{"height":"68\" onmouseover=\"alert(1)","file":"pic.jpg","width":44,"href":"","path_prefix":""}
+---
+{html_image file=$file width=$width height=$height href=$href path_prefix=$path_prefix}
+>>> data.json
+{"file":"pic.jpg\"><script>alert(1)</script>","path_prefix":"\"><b>","width":44,"height":68,"href":""}
+---
+{html_image file=$file width=$width height=$height href=$href path_prefix=$path_prefix}
+>>> data.json
+{"width":44,"height":68,"href":"detail.php?id=1&page=2","file":"pic.jpg","path_prefix":""}
+---
+{html_options name="foo" options=$myOptions selected=$mySelect}
+>>> data.json
+{"mySelect":9904,"myOptions":{"1800":"Joe Schmoe","9904":"Jack Smith","2003":"Charlie Brown"}}
+---
+{html_options name="foo" values=$cust_ids output=$cust_names selected=$customer_id}
+>>> data.json
+{"customer_id":92,"cust_ids":[56,92,13],"cust_names":["Joe Schmoe","Jane Johnson","Charlie Brown"]}
+---
+{html_options name=foo options=$lookups selected=$fav}
+>>> data.json
+{"fav":7,"lookups":{"Sport":{"6":"Golf","9":"Cricket","7":"Swim"},"Rest":{"3":"Sauna","1":"Massage"}}}
+---
+{html_options name=foo options=$array selected=$selected}
+>>> data.json
+{"selected":"null","array":{"null":"null","0":"zero","1":"one","2":"two","optgroup":{"null":"null","0":"zero","1":"one","2":"two"}}}
+---
+{html_options name=foo options=$array selected=$selected}
+>>> data.json
+{"selected":null,"array":{"":"empty string","null":"null","0":"zero","1":"one","2":"two","optgroup":{"":"empty string","null":"null","0":"zero","1":"one","2":"two"}}}
+---
+{html_options name=foo options=$array selected=$selected}
+>>> data.json
+{"selected":0,"array":{"null":"null","0":"zero","1":"one","2":"two","optgroup":{"null":"null","0":"zero","1":"one","2":"two"}}}
+---
+{html_options name=foo options=$array selected=$selected}
+>>> data.json
+{"selected":"0","array":{"null":"null","0":"zero","1":"one","2":"two","optgroup":{"null":"null","0":"zero","1":"one","2":"two"}}}
+---
+{html_options name=foo options=$array selected=$selected}
+>>> data.json
+{"selected":"","array":{"null":"null","0":"zero","1":"one","2":"two","optgroup":{"null":"null","0":"zero","1":"one","2":"two"}}}
+---
+{html_options name=foo options=$array selected=$selected}
+>>> data.json
+{"selected":"","array":{"":"empty string","null":"null","0":"zero","1":"one","2":"two","optgroup":{"":"empty string","null":"null","0":"zero","1":"one","2":"two"}}}
+---
+{html_radios name="id" options=$cust_radios selected=$customer_id separator="<br />"}
+>>> data.json
+{"customer_id":1001,"cust_radios":{"1000":"Joe Schmoe","1001":"Jack Smith","1002":"Jane Johnson","1003":"Charlie Brown"}}
+---
+{html_radios name="id" values=$cust_ids output=$cust_names selected=$customer_id separator="<br />"}
+>>> data.json
+{"customer_id":1001,"cust_ids":[1000,1001,1002,1003],"cust_names":["Joe Schmoe","Jack Smith","Jane Johnson","Charlie Brown"]}
+---
+{html_radios name="id" options=$cust_radios labels=false selected=$customer_id separator="<br />"}
+>>> data.json
+{"customer_id":1001,"cust_radios":{"1000":"Joe Schmoe","1001":"Jack Smith","1002":"Jane Johnson","1003":"Charlie Brown"}}
+---
+{html_radios name="id" options=$cust_radios selected=$customer_id label_ids=true separator="<br />"}
+>>> data.json
+{"customer_id":1001,"cust_radios":{"1000":"Joe Schmoe","1001":"Jack Smith","1002":"Jane Johnson","work s ä":"Charlie Brown"}}
+---
+{html_radios name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":"null","options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_radios name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":null,"options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_radios name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":0,"options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_radios name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":"0","options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_radios name="id" options=$options selected=$selected separator="<br />"}
+>>> data.json
+{"selected":"","options":{"null":"null","":"empty string","0":"zero","1":"one","2":"two"}}
+---
+{html_select_date time=1771596000}
+---
+{html_select_date time=1771596000 prefix="foobar_"}
+---
+{html_select_date time=1771596000 field_array="namorized"}
+---
+{html_select_date time=1771596000 field_array="namorized" prefix="foobar_"}
+---
+{html_select_date time=1771596000 all_extra="data-foo=\"xy\""}
+---
+{html_select_date time=1771596000 day_extra="data-foo=\"day\"" month_extra="data-foo=\"month\"" year_extra="data-foo=\"year\""}
+---
+{html_select_date time=1771596000 data_foo="foo"}
+---
+{html_select_date time=1771596000 year_size="5\" onfocus=alert(1) x=\""}
+---
+{html_select_date time=1771596000 field_order="DMY"}
+---
+{html_select_date time=1771596000 field_order="YMD"}
+---
+{html_select_date time=1771596000 field_order="DMY" field_separator=" - "}
+---
+{html_select_date time=1771596000 field_order="YMD" field_separator=" / "}
+---
+{html_select_date time=1771596000 all_empty=""}
+---
+{html_select_date time=1771596000 all_empty="all"}
+---
+{html_select_date time=1771596000 year_empty=""}
+---
+{html_select_date time=1771596000 year_empty="year" month_empty="month" day_empty="day"}
+---
+{html_select_date time=null all_empty=""}
+---
+{html_select_date time=null all_empty="all"}
+---
+{html_select_date time=null year_empty=""}
+---
+{html_select_date time=null year_empty="year" month_empty="month" day_empty="day"}
+---
+{html_select_date time="2026-02-" day_empty="day" start_year=2005}
+---
+{html_select_date time="2026--20" month_empty="month" start_year=2005}
+---
+{html_select_date time="-02-20" year_empty="year"}
+---
+{html_select_date time=1771596000 all_id=""}
+---
+{html_select_date time=1771596000 all_id="all-"}
+---
+{html_select_date time=1771596000 year_id="year" month_id="month" day_id="day"}
+---
+{html_select_date time=1771596000 start_year=2005}
+---
+{html_select_date time=1771596000 start_year="+5"}
+---
+{html_select_date time=1771596000 start_year="-5"}
+---
+{html_select_date time=1771596000 end_year=2005}
+---
+{html_select_date time=1771596000 end_year="+5"}
+---
+{html_select_date time=1771596000 end_year="-5"}
+---
+{html_select_date time=1771596000 display_days=false}
+---
+{html_select_date time=1771596000 display_months=false}
+---
+{html_select_date time=1771596000 display_years=false}
+---
+{html_select_date time=1771596000 start_year=2005 reverse_years=true}
+---
+{html_select_date time=1771596000 start_year="+5" reverse_years=true}
+---
+{html_select_date time=1771596000 year_as_text=true}
+---
+{html_select_date time=1771596000 year_as_text=true prefix="foo_"}
+---
+{html_select_date time=1771596000 month_format="%b"}
+---
+{html_select_date time=1771596000 month_value_format="%b"}
+---
+{$names = [1 => "alpha","bravo","charlie","delta","echo","foxtrot","golf","hotel","india","juliet","kilo","lima"]}{html_select_date time=1771596000 month_names=$names}
+---
+{html_select_date time=1771596000 day_format="%03d"}
+---
+{html_select_date time=1771596000 day_value_format="%03d"}
+---
+{html_select_date time=$date_array.namorized field_array="namorized" prefix="foobar_"}
+>>> data.json
+{"date_array":{"namorized":{"foobar_Month":"02","foobar_Day":"20","foobar_Year":"2026"}}}
+---
+{html_select_date time=$date_array field_array="namorized" prefix="foobar_"}
+>>> data.json
+{"date_array":{"namorized":{"foobar_Month":"02","foobar_Day":"20","foobar_Year":"2026"}}}
+---
+{html_select_time time=1298214911}
+---
+{html_select_time time=1298214911 prefix="foobar_"}
+---
+{html_select_time time=1298214911 field_array="namorized"}
+---
+{html_select_time time=1298214911 field_array="namorized" prefix="foobar_"}
+---
+{html_select_time time=1298214911 all_extra="data-foo=\"xy\""}
+---
+{html_select_time time=1298214911 hour_extra="data-foo=\"hour\"" minute_extra="data-foo=\"minute\"" second_extra="data-foo=\"second\""}
+---
+{html_select_time time=1298214911 data_foo="foo"}
+---
+{html_select_time time=1298214911 field_separator=" - "}
+---
+{html_select_time time=1298214911 all_empty=""}
+---
+{html_select_time time=1298214911 all_empty="all"}
+---
+{html_select_time time=1298214911 second_empty=""}
+---
+{html_select_time time=1298214911 hour_empty="hour" minute_empty="minute" second_empty="second"}
+---
+{html_select_time time=null all_empty=""}
+---
+{html_select_time time=null all_empty="all"}
+---
+{html_select_time time=null second_empty=""}
+---
+{html_select_time time=null hour_empty="hour" minute_empty="minute" second_empty="second"}
+---
+{html_select_time time=1298214911 all_id=""}
+---
+{html_select_time time=1298214911 all_id="all-"}
+---
+{html_select_time time=1298214911 hour_id="hour" minute_id="minute" second_id="second"}
+---
+{html_select_time time=1298214911 display_minutes=false display_seconds=false}
+---
+{html_select_time time=1298214911 display_hours=false display_seconds=false}
+---
+{html_select_time time=1298214911 display_hours=false display_minutes=false}
+---
+{html_select_time time=1298214911 use_24_hours=false}
+---
+{html_select_time time=1298214911 use_24_hours=false display_meridian=false}
+---
+{html_select_time time=1298157311 use_24_hours=false display_minutes=false display_seconds=false}
+---
+{html_select_time time=1298171711 use_24_hours=false display_minutes=false display_seconds=false}
+---
+{html_select_time time=1298200511 use_24_hours=false display_minutes=false display_seconds=false}
+---
+{html_select_time time=1298214911 use_24_hours=false display_minutes=false display_seconds=false}
+---
+{html_select_time time=1298214911 minute_interval=30}
+---
+{html_select_time time=1298214911 minute_interval=15}
+---
+{html_select_time time=1298214911 minute_interval=10}
+---
+{html_select_time time=1298214911 minute_interval=5}
+---
+{html_select_time time=1298214911 second_interval=30}
+---
+{html_select_time time=1298214911 second_interval=15}
+---
+{html_select_time time=1298214911 second_interval=10}
+---
+{html_select_time time=1298214911 second_interval=5}
+---
+{html_select_time time=1298214911 hour_format="%03d"}
+---
+{html_select_time time=1298214911 minute_format="%03d"}
+---
+{html_select_time time=1298214911 second_format="%03d"}
+---
+{html_select_time time=1298214911 hour_value_format="%03d"}
+---
+{html_select_time time=1298214911 minute_value_format="%03d"}
+---
+{html_select_time time=1298214911 second_value_format="%03d"}
+---
+{html_select_time time=$time_array.namorized field_array="namorized" prefix="foobar_"}
+>>> data.json
+{"time_array":{"namorized":{"foobar_Hour":"16","foobar_Minute":"15","foobar_Second":"11"}}}
+---
+{html_select_time time=$time_array field_array="namorized" prefix="foobar_"}
+>>> data.json
+{"time_array":{"namorized":{"foobar_Hour":"16","foobar_Minute":"15","foobar_Second":"11"}}}
+---
+{html_select_time time=$time_array use_24_hours=false field_array="namorized" prefix="foobar_"}
+>>> data.json
+{"time_array":{"namorized":{"foobar_Hour":"04","foobar_Minute":"15","foobar_Second":"11","foobar_Meridian":"pm"}}}
+---
+{mailto address="me@example.com"}
+---
+{mailto address="me@example.com" text="send me some mail"}
+---
+{mailto address="me@example.com" encode="javascript"}
+---
+{mailto address="me@example.com" encode="javascript_charcode"}
+---
+{mailto address="me@example.com" encode="hex"}
+---
+{mailto address="me@example.com" subject="Hello to you!"}
+---
+{mailto address="me@example.com" cc="you@example.com,they@example.com"}
+---
+{mailto address="me@example.com" extra='class="email"'}
+---
+{mailto address="me+smtpext@example.com" cc="you@example.com,they@example.com" subject="hällo wörld"}
+---
+{mailto address=$address encode=javascript}
+>>> data.json
+{"address":"me@example.com\">me@example.com'); alert(\"injection\"); //"}
+---
+{mailto address=$address extra='class="email"'}
+>>> data.json
+{"address":"me@example.com\"><h1>"}
+---
+{"next x-men fiLm, x3, delayed. ümlauts äre cööl."|capitalize}
+---
+{"next x-men fiLm, x3, delayed. ümlauts äre cööl."|capitalize:true}
+---
+{"next x-men fiLm, x3, delayed. ümlauts äre cööl."|capitalize:true:true}
+---
+{"next x-men fiLm, x3, delayed."|capitalize}
+---
+{"next x-men fiLm, x3, delayed."|capitalize:true}
+---
+{"next x-men fiLm, x3, delayed."|capitalize:true:true}
+---
+{"next x-men fiLm, x3, \"delayed. umlauts\" foo."|capitalize}
+---
+{"next x-men fiLm, x3, 'delayed. umlauts' foo."|capitalize}
+---
+{"next x-men fiLm, x3, \"delayed. umlauts\" foo."|capitalize:true}
+---
+{"next x-men fiLm, x3, 'delayed. umlauts' foo."|capitalize:true}
+---
+{"next x-men fiLm, x3, \"delayed. umlauts\" foo."|capitalize:true:true}
+---
+{"next x-men fiLm, x3, 'delayed. umlauts' foo."|capitalize:true:true}
+---
+{"\"delayed. umlauts\" foo."|capitalize}
+---
+{"'delayed. umlauts' foo."|capitalize}
+---
+{"Cold Wave Linked to Temperatures."|count_characters}
+---
+{"Cold Wave Linked to Temperatures."|count_characters:true}
+---
+{"Cold Wäve Linked tö Temperatures."|count_characters}
+---
+{"Cold Wäve Linked tö Temperatures."|count_characters:true}
+---
+{"hello world."|count_sentences}
+---
+{"hello world. I'm another? Sentence!"|count_sentences}
+---
+{"hello world.wrong"|count_sentences}
+---
+{"hello worldä."|count_sentences}
+---
+{"hello worldü. ä'm another? Sentence!"|count_sentences}
+---
+{"hello worlä.ärong"|count_sentences}
+---
+{"hello worlä.wrong"|count_sentences}
+---
+{"hello world.ärong"|count_sentences}
+---
+count:{$v|count}
+>>> data.json
+{"v":[1,2,3]}
+---
+count:{$v|count}
+>>> data.json
+{"v":[]}
+---
+{"Dealers Will Hear Car Talk at Noon."|count_words}
+---
+{"Smalltime-Dealers Will Hear Car Talk at Noon."|count_words}
+---
+{"Dealers Will Hear Cär Talk at Nöön."|count_words}
+---
+{$array.a.b|default:$array.c:'defaultval'}
+>>> data.json
+{"array":[]}
+---
+{"I'm some <html> to ä be \"escaped\" or &copy;"|escape:"html"}
+>>> settings.json
+{"modes":["off","raw"]}
+---
+{"I'm some <html> to ä be \"escaped\" or &copy;"|escape:$mode}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"mode":"html"}
+---
+{"I'm some <html> to ä be \"escaped\" or &copy;"|escape:"html":null:false}
+>>> settings.json
+{"modes":["off","raw"]}
+---
+{"I'm some <html> to ä be \"escaped\" or &copy;"|escape:"htmlall"}
+>>> settings.json
+{"modes":["off","raw"]}
+---
+{"I'm some <html> to ä be \"escaped\" or &copy;"|escape:$mode}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"mode":"htmlall"}
+---
+{"I'm some <html> to ä be \"escaped\" or &copy;"|escape:"htmlall":null:false}
+>>> settings.json
+{"modes":["off","raw"]}
+---
+{"http://some.encoded.com/url?parts#foo"|escape:"url"}
+---
+{"http://some.encoded.com/url?parts#foo"|escape:$mode}
+>>> data.json
+{"mode":"url"}
+---
+{"http://some.encoded.com/url?parts#foo"|escape:"urlpathinfo"}
+---
+{"a/cäa"|escape:"hex"}
+---
+{"aäЗдравсствуйте"|escape:"hexentity"}
+---
+{"abc"|escape:"hexentity"}
+---
+{"aäЗдравсствуйте"|escape:"decentity"}
+---
+{"abc"|escape:"decentity"}
+---
+{"var x = { foo : \"bar\n\" };"|escape:"javascript"}
+---
+{"smarty@example.com"|escape:"mail"}
+---
+{"sma'rty|»example«.com"|escape:"nonstd"}
+---
+{"`Hello, World!`"|escape:"javascript"}
+---
+{$vector|escape:"javascript"}
+>>> data.json
+{"vector":"`Hello, ${name}!`"}
+---
+{$vector|escape:"javascript"}
+>>> data.json
+{"vector":"`${alert(`Hello, ${name}!`)}${`\\n`}`"}
+---
+{","|explode:$subject|json_encode}
+>>> data.json
+{"subject":"a,b,c,d"}
+---
+{","|explode:$subject|json_encode}
+>>> data.json
+{"subject":"abcd"}
+---
+{","|explode:$subject|json_encode}
+>>> data.json
+{"subject":null}
+---
+{""|implode:$v}
+>>> data.json
+{"v":["1","2"]}
+---
+{","|implode:$v}
+>>> data.json
+{"v":["a","b"]}
+---
+{if implode("", $v) == "abc"}good{else}bad{/if}
+>>> data.json
+{"v":["a","b","c"]}
+---
+{if implode("-", $v) == "a-b-c"}good{else}bad{/if}
+>>> data.json
+{"v":["a","b","c"]}
+---
+{$v|json_encode}
+>>> data.json
+{"v":"abc"}
+---
+{$v|json_encode}
+>>> data.json
+{"v":["abc"]}
+---
+{$v|json_encode}
+>>> data.json
+{"v":["abc",{"a":2}]}
+---
+{json_encode($v)}
+>>> data.json
+{"v":"abc"}
+---
+{json_encode($v)}
+>>> data.json
+{"v":["abc"]}
+---
+{json_encode($v)}
+>>> data.json
+{"v":["abc",{"a":2}]}
+---
+{$v|json_encode:16}
+>>> data.json
+{"v":"abc"}
+---
+{$v|json_encode:16}
+>>> data.json
+{"v":["abc"]}
+---
+{$v|json_encode:16}
+>>> data.json
+{"v":["abc",{"a":2}]}
+---
+{json_encode($v,16)}
+>>> data.json
+{"v":"abc"}
+---
+{json_encode($v,16)}
+>>> data.json
+{"v":["abc"]}
+---
+{json_encode($v,16)}
+>>> data.json
+{"v":["abc",{"a":2}]}
+---
+{"Two Convicts Evade Noose, Jury Hung."|lower}
+---
+{"Two Convicts Eväde NöÖse, Jury Hung."|lower}
+---
+{$v|nl2br}
+>>> settings.json
+{"modes":["off","raw"]}
+>>> data.json
+{"v":"Line1\nLine2"}
+---
+{$v|nl2br:false}
+>>> data.json
+{"v":"Line1\nLine2"}
+---
+{$subject|number_format}
+>>> data.json
+{"subject":12345}
+---
+{$subject|number_format}
+>>> data.json
+{"subject":12345.6789}
+---
+{$subject|number_format:2:"-":"~"}
+>>> data.json
+{"subject":12345.6789}
+---
+{$subject|number_format}
+>>> data.json
+{"subject":null}
+---
+{"Infertility unlikely to\nbe passed on, experts say."|regex_replace:"/[\r\t\n]/":" "}
+---
+{"Infertility unlikely tö\näe passed on, experts say."|regex_replace:"/[\r\t\n]/u":" "}
+---
+{"Infertility unlikely tä be passed on, experts say."|regex_replace:"/[ä]/ue":"ae"}
+---
+{$subject|replace:",":"-"}
+>>> data.json
+{"subject":"a,b,c,d"}
+---
+{$subject|replace:"":""}
+>>> data.json
+{"subject":"a,b,c,d"}
+---
+{$subject|replace:"":""}
+>>> data.json
+{"subject":null}
+---
+{"hello wörld"|spacify}
+---
+{"hello wörld"|spacify:"##"}
+---
+{$v|str_repeat:2}
+>>> data.json
+{"v":"foo"}
+---
+{$v|str_repeat:0}
+>>> data.json
+{"v":"foo"}
+---
+{$x|strip_tags}
+>>> data.json
+{"x":"<b>hi</b>"}
+---
+{$x|strip_tags:false}
+>>> data.json
+{"x":"<b>hi</b>"}
+---
+{$x|strip_tags}
+>>> data.json
+{"x":0}
+---
+{$x|strip_tags}
+>>> data.json
+{"x":""}
+---
+{" hello     spaced words  "|strip}
+---
+{" hello      spaced         words  "|strip}
+---
+{" hello
+            spaced words  "|strip}
+---
+{$v|substr:1}
+>>> data.json
+{"v":"abc"}
+---
+{$v|substr:1:1}
+>>> data.json
+{"v":"abc"}
+---
+{$v|substr:-1}
+>>> data.json
+{"v":"abc"}
+---
+{if substr($v, -1) == "c"}good{else}bad{/if}
+>>> data.json
+{"v":"abc"}
+---
+{"Two Sisters Reunite after Eighteen Years at Checkout Counter."|truncate}
+---
+{"Two Sisters Reunite after Eighteen Years at Checkout Counter."|truncate:30}
+---
+{"Two Sisters Reunite after Eighteen Years at Checkout Counter."|truncate:30:""}
+---
+{"Two Sisters Reunite after Eighteen Years at Checkout Counter."|truncate:30:"---"}
+---
+{"Two Sisters Reunite after Eighteen Years at Checkout Counter."|truncate:30:"":true}
+---
+{"Two Sisters Reunite after Eighteen Years at Checkout Counter."|truncate:30:"...":true}
+---
+{"Two Sisters Reunite after Eighteen Years at Checkout Counter."|truncate:30:"..":true:true}
+---
+{"a&#228;&#1047;&#1076;&#1088;&#1072;&gt;&lt;&amp;amp;&auml;&#228;&#1074;&#1089;&#1089;&#1090;&#1074;&#1091;&#1081;&#1090;&#1077;"|unescape:"html"}
+---
+{"&#039;&quot;a&#228;&#1047;&#1076;&#1088;&#1072;&gt;&lt;&amp;amp;&auml;&#228;&#1074;&#1089;&#1089;&#1090;&#1074;&#1091;&#1081;&#1090;&#1077;"|unescape:"htmlall"}
+---
+{"a%C3%A4%D0%97%D0%B4%D1%80%D0%B0%3E%3C%26amp%3B%C3%A4%C3%A4%D0%B2%D1%81%D1%81%D1%82%D0%B2%3F%3D%2B%D1%83%D0%B9%D1%82%D0%B5"|unescape:"url"}
+---
+{'&#039;Stiff Opposition Expected to Casketless Funeral Plan&#039;'|unescape:'htmlall':'utf-8'}
+---
+{"If Strike isn't Settled Quickly it may Last a While."|upper}
+---
+{"If Strike isn't Sättled ÜQuickly it may Last a While."|upper}
+---
+{"Blind woman gets new kidney from dad she hasn't seen in years."|wordwrap}
+---
+{"äöüßñ woman ñsä new kidney from dad she hasn't seen in years."|wordwrap:30}
+---
+{"Blind woman gets new kidney from dad she hasn't seen in years."|wordwrap:30}
+---
+{"Blind woman gets new kidney from dad she hasn't seen in years."|wordwrap:30:"<br />\n"}
+---
+{"Blind woman withaverylongandunpronoucablenameorso gets new kidney from dad she hasn't seen in years."|wordwrap:26:"\n"}
+---
+{"äöüßñ woman ñsääöüßñameorsoäöüßñäöüßñäöüßñäöüßñßñ gets new kidney from dad she hasn't seen in years."|wordwrap:26}
+---
+{"Blind woman withaverylongandunpronoucablenameorso gets new kidney from dad she hasn't seen in years."|wordwrap:26:"\n":true}
+---
+{"äöüßñ woman ñsääöüßñameorsoäöüßñäöüßñäöüßñäöüßñßñ gets new kidney from dad she hasn't seen in years."|wordwrap:26:"\n":true}
+---
+{"Blind woman\ngets new kidney from dad she hasn't seen in years."|wordwrap:30}
+---
+{"Blind woman
+            gets
+            new kidney from dad she hasn't seen in years."|wordwrap:30}
+---
+{$smarty.post.fooBar nocache}
+---
+{$smarty.post.fooBar|strlen nocache}
+---
+{$smarty.post.$foo}
+>>> data.json
+{"foo":"fooBarVar"}
+---
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{$foo}{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo}{$foo}B
+>>> data.json
+{"foo":"bar"}
+---
+{$foo} {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo}B
+>>> data.json
+{"foo":"bar"}
+---
+A {$foo}B
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo} B
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo}
+B
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo}B
+C
+>>> data.json
+{"foo":"bar"}
+---
+{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+{$foo}{$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo}{$foo}B
+>>> data.json
+{"foo":"bar"}
+---
+{$foo} {$foo}
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo}B
+>>> data.json
+{"foo":"bar"}
+---
+A {$foo}B
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo} B
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo}
+B
+>>> data.json
+{"foo":"bar"}
+---
+A{$foo}B
+C
+>>> data.json
+{"foo":"foo"}
+---
+{section name=bar loop=$foo}{$foo[bar.index]}{sectionelse} else {/section}
+>>> data.json
+{"foo":["a","b","c"]}
+---
+{section name=bar loop=$foo}{$foo[bar]}{sectionelse} else {/section}
+>>> data.json
+{"foo":["a","b","c"]}
+---
+{$foo='Hello World'}{$foo}
+---
+{$foo='Hello {1+2} World'}{$foo}
+---
+{$foo='Hello $bar World'}{$foo}
+---
+{$foo='Hello "World"'}{$foo}
+---
+{$foo='Hello \'World'}{$foo}
+---
+{$foo=''}{$foo}
+---
+{$smarty.const.MY_CONST_VAL}
+---
+{$smarty.const.$foo}
+>>> data.json
+{"foo":"MY_CONST_VAL2"}
+---
+{$smarty.const['MY_CONST][VAL3']}
+---
+left = {$smarty.ldelim} right = {$smarty.rdelim}
+---
+A{counter}B
+---
+A{counter start=1}
+B
+---
+A{assign var=zoo value='blah'}B
+---
+A
+{assign var=zoo value='blah'}
+B
+---
+E{assign var=zoo value='blah'}
+F
+---
+G
+{assign var=zoo value='blah'}H
+---
+{SuiteClass::$static_var}
+---
+{registeredclass::$static_var}
+---
+{SuiteClass::CONSTVAL}
+---
+{registeredclass::CONSTVAL}
+---
+{SuiteClass::square(5)}
+---
+{registeredclass::square(5)}
+---
+{$foo='square'}{SuiteClass::$foo(5)}
+---
+{$foo='square'}{registeredclass::$foo(5)}
+---
+{SuiteClass::$foo(5)}
+>>> data.json
+{"foo":"square"}
+---
+{registeredclass::$foo(5)}
+>>> data.json
+{"foo":"square"}
+---
+{include '001_include.tpl'}
+>>> 001_include.tpl
+undefined = {$foo}
+---
+a{if $undef}def{/if}b
+---
+a{if $ar.undef}def{/if}b
+>>> data.json
+{"ar":[]}
+---
+a{if $ar.undef.nope.neither}def{/if}b
+>>> data.json
+{"ar":[]}
+---
+a{if $undef.k}def{/if}b
+---
+a{if $nottrue.k}def{/if}b
+>>> data.json
+{"nottrue":false}
+---
+a{if $object->myprop}def{/if}b
+>>> data.json
+{"object":null}
+---
+a{if $object->myprop}def{/if}b
+>>> data.json
+{"object":false}
+---
+a{if $object->myprop}def{/if}b
+>>> data.json
+{"object":"xyz"}
+---
+{{ 1 }}
+---
+{{1}}
+>>> settings.json
+{"auto_literal":false}
+---
+{$foo='bar'}{$bar=123}{${$foo}}
+---
+{$foo='a'}{$bar=123}{$b{$foo}r}
+---
+{$foo='a'}{$foo2='r'}{$bar=123}{$b{$foo}{$foo2}}
+---
+{$foo='ar'}{$foo2='oo'}{$bar=123}{$b{$f{$foo2}}}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo = 'newvar'}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{assign var=foo value='newvar'}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo[] = 'newvar'}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{append var=foo value='newvar'}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl'}|include:{$foo}
+>>> assign.tpl
+{$foo = 'newvar'}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl'}|include:{$foo}
+>>> assign.tpl
+{assign var=foo value='newvar' noscope}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{config_load 'data.conf'}{include 'scope_include.tpl'}|main:{#foo#}
+>>> scope_include.tpl
+{include 'load.tpl'}|include:{#foo#}
+>>> load.tpl
+{config_load 'template.conf'}{#foo#}
+>>> data.conf
+foo = data
+>>> template.conf
+foo = newvar
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo = 'newvar' scope=local}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{assign var=foo value='newvar' scope=local}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo[] = 'newvar' scope=local}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{append var=foo value='newvar' scope=local}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{config_load 'data.conf'}{include 'scope_include.tpl'}|main:{#foo#}
+>>> scope_include.tpl
+{include 'load.tpl'}|include:{#foo#}
+>>> load.tpl
+{config_load 'template.conf' scope=local}{#foo#}
+>>> data.conf
+foo = data
+>>> template.conf
+foo = newvar
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo = 'newvar' scope=parent}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{assign var=foo value='newvar' scope=parent}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo[] = 'newvar' scope=parent}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{append var=foo value='newvar' scope=parent}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=parent}|include:{$foo}
+>>> assign.tpl
+{$foo = 'newvar'}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=parent}|include:{$foo}
+>>> assign.tpl
+{assign var=foo value='newvar' noscope}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo = 'newvar' scope=tpl_root}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{assign var=foo value='newvar' scope=tpl_root}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo[] = 'newvar' scope=tpl_root}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{append var=foo value='newvar' scope=tpl_root}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=tpl_root}|include:{$foo}
+>>> assign.tpl
+{$foo = 'newvar'}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=tpl_root}|include:{$foo}
+>>> assign.tpl
+{assign var=foo value='newvar' noscope}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{config_load 'data.conf'}{include 'scope_include.tpl'}|main:{#foo#}
+>>> scope_include.tpl
+{include 'load.tpl'}|include:{#foo#}
+>>> load.tpl
+{config_load 'template.conf' scope=tpl_root}{#foo#}
+>>> data.conf
+foo = data
+>>> template.conf
+foo = newvar
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo = 'newvar' scope=root}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{assign var=foo value='newvar' scope=root}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo[] = 'newvar' scope=root}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{append var=foo value='newvar' scope=root}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=root}|include:{$foo}
+>>> assign.tpl
+{$foo = 'newvar'}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=root}|include:{$foo}
+>>> assign.tpl
+{assign var=foo value='newvar' noscope}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{config_load 'data.conf'}{include 'scope_include.tpl'}|main:{#foo#}
+>>> scope_include.tpl
+{include 'load.tpl'}|include:{#foo#}
+>>> load.tpl
+{config_load 'template.conf' scope=root}{#foo#}
+>>> data.conf
+foo = data
+>>> template.conf
+foo = newvar
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo = 'newvar' scope=global}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{assign var=foo value='newvar' scope=global}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo[] = 'newvar' scope=global}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{append var=foo value='newvar' scope=global}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=global}|include:{$foo}
+>>> assign.tpl
+{$foo = 'newvar'}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=global}|include:{$foo}
+>>> assign.tpl
+{assign var=foo value='newvar' noscope}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{config_load 'data.conf'}{include 'scope_include.tpl'}|main:{#foo#}
+>>> scope_include.tpl
+{include 'load.tpl'}|include:{#foo#}
+>>> load.tpl
+{config_load 'template.conf' scope=global}{#foo#}
+>>> data.conf
+foo = data
+>>> template.conf
+foo = newvar
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo = 'newvar' scope=smarty}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{assign var=foo value='newvar' scope=smarty}{$foo|json_encode}
+>>> data.json
+{"foo": "data"}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{$foo[] = 'newvar' scope=smarty}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'scope_include.tpl'}|main:{$foo|json_encode}
+>>> scope_include.tpl
+{include 'assign.tpl'}|include:{$foo|json_encode}
+>>> assign.tpl
+{append var=foo value='newvar' scope=smarty}{$foo|json_encode}
+>>> data.json
+{"foo": ["data"]}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=smarty}|include:{$foo}
+>>> assign.tpl
+{$foo = 'newvar'}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{include 'include.tpl'}|main:{$foo}
+>>> include.tpl
+{include 'assign.tpl' scope=smarty}|include:{$foo}
+>>> assign.tpl
+{assign var=foo value='newvar' noscope}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{include 'assign.tpl' scope=parent}{$foo}|{$foo = 'main'}{include 'assign.tpl'}{$foo}
+>>> assign.tpl
+{$foo = 'newvar'}{$foo}
+>>> data.json
+{"foo": "data"}
+---
+{function name=test}{$var="b"}{/function}{$var="a"}{test}{$var}
+---
+{strip}
+    {function 'a'}
+        {call 'b'}
+    {/function}
+    {function 'b'}
+        {$foo = 'newvar'}
+        {$foo}
+    {/function}
+    {$foo = 'main'}
+    {call 'a'}
+    {$foo}
+{/strip}
+---
+{$object->hello}
+---
+{$p='hello'}{$object->$p}
+---
+{$object->myhello()}
+---
+{$p='myhello'}{$object->$p()}
+---
+{"double quoted `$object->hello` okay"}
+---
+{$object->myhello(1,'a',$object->isSet)}
+---
+{$object->me()->child->hello}
+---
+{$object->child->arr.isSet}{$object->child->list[1]}
+---
+{$object->me()->arr['isSet']}
+---
+{foreach $object->list as $x}{$x}{/foreach}
+---
+{foreach $iterator as $k=>$x}{$k}{$x}{/foreach}
+---
+{$object::CONSTVAL}
+---
+{$object::$static_var}
+---
+{$object::square(5)}
+---
+{$m='square'}{$object::$m(3)}
+---
+{foreach $object->pass([1,2]) as $x}{$x}{foreachelse}else{/foreach}
+---
+{if isset($object->isNull)}true{else}false{/if}{if empty($object->isNull)}true{else}false{/if}
+---
+{if isset($object->isSet)}true{else}false{/if}{if empty($object->isSet)}true{else}false{/if}
+---
+{if isset($object->arr['isSet'])}true{else}false{/if}{if empty($object->arr['isSet'])}true{else}false{/if}
+---
+{if isset($object->arr['isNull'])}true{else}false{/if}{if empty($object->arr['isNull'])}true{else}false{/if}
+---
+{if isset($object->arr['foo'])}true{else}false{/if}{if empty($object->arr['foo'])}true{else}false{/if}
+---
+{if isset($object->pass(null))}true{else}false{/if}{if empty($object->pass(null))}true{else}false{/if}
+---
+{if isset($object->pass(1))}true{else}false{/if}{if empty($object->pass(1))}true{else}false{/if}
+---
+{objecttest->myhello}{objecttest->myhello|truncate:6}
+---
+{objecttest->myblock}hello world{/objecttest->myblock}
+---
+{objecttest->myblock}hello world{/objecttest->myblock|upper}
+---
+{objecttest->myblock}hello world{/objecttest->myblock|default:""|upper}
+---
+{noop}hello world {$value}{/noop}
+>>> data.json
+{"value": 1}
+---
+{noop}hello world {$value}{/noop|upper}
+>>> data.json
+{"value": 1}
+---
+{noop}hello world {$value}{/noop|default:""|upper}
+>>> data.json
+{"value": 1}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1003 separator="<br />"}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=[1000,1003] separator="<br />"}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$noString separator="<br />"}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$withString separator="<br />"}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=[1000,$noString] separator="<br />"}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=null separator="<br />"}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$undefined separator="<br />"}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled="1"}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled=true strict=true}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled=1 strict=true}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled="disabled" strict=true}
+---
+{html_checkboxes name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" readonly=true strict=true data-foo="<>"}
+---
+{html_checkboxes name="id" values=$ids output=["Joe","Jack",$withString] selected=$sel}
+>>> data.json
+{"ids": [1000, 1001, 1002], "sel": 1001}
+---
+{html_checkboxes name="id" options=$iterator selected="b"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1003 separator="<br />"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=[1000,1003] separator="<br />"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$noString separator="<br />"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$withString separator="<br />"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=[1000,$noString] separator="<br />"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=null separator="<br />"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$undefined separator="<br />"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled="1"}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled=true strict=true}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled=1 strict=true}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled="disabled" strict=true}
+---
+{html_radios name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" readonly=true strict=true data-foo="<>"}
+---
+{html_radios name="id" values=$ids output=["Joe","Jack",$withString] selected=$sel}
+>>> data.json
+{"ids": [1000, 1001, 1002], "sel": 1001}
+---
+{html_radios name="id" options=$iterator selected="b"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1003 separator="<br />"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=[1000,1003] separator="<br />"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$noString separator="<br />"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$withString separator="<br />"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=[1000,$noString] separator="<br />"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=null separator="<br />"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=$undefined separator="<br />"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled="1"}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled=true strict=true}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled=1 strict=true}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" disabled="disabled" strict=true}
+---
+{html_options name="id" options=[1000=>"Joe",1001=>$noString,1002=>$withString,1003=>"Charlie <b>"] selected=1000 separator="<br />" readonly=true strict=true data-foo="<>"}
+---
+{html_options name="id" values=$ids output=["Joe","Jack",$withString] selected=$sel}
+>>> data.json
+{"ids": [1000, 1001, 1002], "sel": 1001}
+---
+{html_options name="id" options=$iterator selected="b"}
