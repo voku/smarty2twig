@@ -179,3 +179,82 @@ y{/block}
 {include "i.tpl"}|{include "i.tpl"}
 >>> i.tpl
 {block a}[{$smarty.block.child}]{/block}
+---
+{$n=[1,2,0,3]}{while $x = array_shift($n)}{$x},{/while}{$x}|{while $x = array_shift($n)}{$x},{/while}{while $x = array_shift($n)}{$x}{/while}{$x}
+---
+{$n=[1,2]}{$i=0}{while $x[$i++] = array_shift($n)}{$x|count},{/while}{$x|json_encode nofilter}{$i}{while $i = 0}{/while}{$i}
+---
+{$i=0}{$rows=[[1],[2]]}{array_push($rows[$i], $i++)}|{$i}|{$rows|json_encode}
+---
+{$i=1}{$i + $i++}|{$i|cat:$i++}|{[$i, $i++, $i, $i--, $i]|json_encode}|{if $i == 3 && $i++ == 3 && $i == 4}y{/if}{$i}
+---
+{$i=1}{$x[$i] = $i++}{$x[$i++] = $i}{$x|json_encode nofilter}{$i = $i + $i--}{$i}
+---
+{$i=1}{include "p.tpl" a=$i b=$i++ c=$i}|{include "p.tpl" a="x$i" b=$i++ c="y`$i`"}|{include "p.tpl" a=$i b="{$i++}" c='$i++'}|{include "p.tpl" a={$i} b=$i++ c={$i}}
+>>> p.tpl
+{$a}{$b}{$c}
+---
+{config_load "base.conf"}{include "child.tpl"}|{#x#}
+>>> child.tpl
+{extends "mid.tpl"}{block a}[{#x#}]{/block}
+>>> mid.tpl
+{extends "layout.tpl"}{config_load "outer.conf"}{block b}{#x#}{/block}
+>>> layout.tpl
+<{block a}{/block}{block b}{/block}{#x#}>
+>>> base.conf
+x = base
+>>> outer.conf
+x = outer
+---
+{config_load "base.conf"}
+{include "mid.tpl" f="child.tpl"}
+|{#x#}
+>>> mid.tpl
+{config_load "m.conf"}
+{foreach [1,2] as $i}
+{include $f}
+{#x#}
+{/foreach}
+{include $f assign=y}
+{#x#}
+>>> child.tpl
+{extends "layout.tpl"}
+{block a}{config_load "outer.conf"}[{#x#}{if $i == 1}{include "child.tpl" i=2}{/if}{#x#}]{/block}
+>>> layout.tpl
+<{block a}{/block}{#x#}>
+>>> base.conf
+x = base
+>>> m.conf
+x = m
+>>> outer.conf
+x = outer
+---
+{config_load "base.conf"}{include "child.tpl"}|{#x#}
+>>> child.tpl
+{extends "layout.tpl"}{config_load "outer.conf" scope=global}{block a}[{#x#}]{/block}
+>>> layout.tpl
+<{block a}{/block}{#x#}>
+>>> base.conf
+x = base
+>>> outer.conf
+x = outer
+---
+{$i=5}{sprintf("%s,%s", $i, ($i++)|noprint)}|{$i}|{sprintf("%s,%s,%s", $i, ($i++)|noprint, $i++)}|{$i}
+---
+{config_load "base.conf"}{include "child.tpl"}|{#x#}{#y#}{#z#}|{include "local.tpl"}|{#x#}{#y#}{#z#}
+>>> child.tpl
+{extends "layout.tpl"}{config_load "outer.conf"}{block a}{apiload on=smarty file="y.conf"}{apiload on=template file="z.conf"}{#x#}{#y#}{#z#}{/block}
+>>> local.tpl
+{config_load "outer.conf"}{apiload on=smarty file="y2.conf"}{apiload on=template file="z.conf"}{#x#}{#y#}{#z#}
+>>> layout.tpl
+<{block a}{/block}>
+>>> base.conf
+x = base
+>>> outer.conf
+x = outer
+>>> y.conf
+y = y
+>>> y2.conf
+y = y2
+>>> z.conf
+z = z

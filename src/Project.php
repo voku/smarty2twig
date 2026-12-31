@@ -610,6 +610,29 @@ final class Project
         return $name;
     }
 
+    /**
+     * Does this template (null = any template) have an {extends} and a local {config_load}? Nothing in there runs after the output
+     * of the parent, so the template which includes it has to restore the config variables.
+     */
+    public function leaksConfig(?string $name): bool
+    {
+        $leaks = &$this->cache['leaks config'];
+        if ($leaks === null) {
+            $leaks = [];
+            foreach ($this->localConfig ? array_keys($this->templates) : [] as $file) {
+                $seen = [];
+                for ($f = $file; $f !== null && !isset($seen[$f]) && preg_match('~' . preg_quote($this->left($f), '~') . 'extends\b~i', $this->templates[$f]); $f = $this->parentOf($f)) {
+                    $seen[$f] = true;
+                    if (isset($this->localConfig[basename($f)])) {
+                        $leaks[basename($file)] = true;
+                    }
+                }
+            }
+        }
+
+        return $name === null ? $leaks !== [] : isset($leaks[basename($name)]);
+    }
+
     /** @return string|null path of the included template, if it has blocks which are overridden by a template with {extends} */
     public function includeWithOverriddenBlocks(string $file, string $name): ?string
     {

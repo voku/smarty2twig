@@ -114,6 +114,11 @@ function suite_plugins($smarty): void
     $smarty->registerPlugin('modifier', 'testmodifier', static fn ($x) => "mymodifier $x");
     $smarty->registerPlugin('block', 'noop', static fn ($params, $content, $template, &$repeat) => $content);
     $smarty->registerPlugin('block', 'nooutput', static fn ($params, $content, $template, &$repeat) => null);
+    $smarty->registerPlugin('function', 'apiload', static function ($params, $template) {
+        ($params['on'] === 'smarty' ? $template->smarty : $template)->configLoad($params['file']);
+
+        return '';
+    });
     $smarty->registerPlugin('block', 'testparameter', static fn ($params, $content, $template, &$repeat) => $content === null ? null : $params['value']);
     $smarty->registerPlugin('block', 'replaceStr', static fn ($params, $content, $template, &$repeat) => str_replace($params['from'], $params['to'], (string)$content));
     $smarty->registerPlugin('block', 'testblock', static function ($params, $content, $template, &$repeat) { // prints 1 to 5
