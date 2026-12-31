@@ -9,6 +9,7 @@
 declare(strict_types=1);
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_WARNING & ~E_NOTICE & ~E_USER_WARNING & ~E_USER_NOTICE);
 ini_set('display_errors', 'stderr');
+ini_set('memory_limit', '1G'); // Smarty and Twig keep all templates in memory
 date_default_timezone_set('UTC');
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/../src/SmartyParser.php';
@@ -118,7 +119,7 @@ mkdir("$tmp/plugins", 0777, true);
 foreach (['counter', 'cycle'] as $name) {
     $code = file_get_contents(__DIR__ . "/../vendor/smarty/smarty/libs/plugins/function.$name.php");
     file_put_contents("$tmp/plugins/function.$name.php", preg_replace('~\bstatic (\$\w+)[^;]*;~', "$1 = &\$GLOBALS['state']['$name'];", $code, 1, $n));
-    $n === 1 || exit("function.$name.php has changed\n");
+    $n === 1 || throw new RuntimeException("function.$name.php has changed");
 }
 
 $_GET['foo'] = 'GET';
@@ -159,6 +160,7 @@ foreach (glob(__DIR__ . '/suites/*.txt') as $file) {
 }
 if ($part !== null) {
     [$n, $of] = array_map('intval', explode('/', $part));
+    $n >= 1 && $n <= $of || throw new InvalidArgumentException("there is no part $part");
     $k = 0;
     $cases = array_filter($cases, static function () use (&$k, $n, $of) { return $k++ % $of === $n - 1; });
 }

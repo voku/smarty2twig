@@ -405,7 +405,8 @@ class SmartyTwig
         return $this;
     }
 
-    private function findConfig(string $file): string
+    /** @internal */
+    public function findConfig(string $file): string
     {
         $file = preg_replace('~^file:~', '', $file);
         foreach (array_merge([''], (array)$this->smarty->config_dir) as $dir) {
@@ -646,8 +647,8 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
     /** @var array<string, array<string, mixed>> template => variables created inside of a loop, see assigned() */
     private static array $assigned = [];
     private static int $exportId = 0;
-    /** @var array<string, array<string, mixed>> template => config variables before its first {config_load} */
-    private static array $configVars = [];
+    /** @var WeakMap<ArrayObject, true>|null config variables as they were before the running templates, see configSave() */
+    private static ?WeakMap $savedConfigs = null;
     private static array $cycles = [];
     private static array $counters = [];
 
@@ -678,6 +679,7 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             new TwigFunction('smarty_assigned', [self::class, 'assigned'], ['needs_context' => true]),
             new TwigFunction('smarty_export', [self::class, 'export']),
             new TwigFunction('smarty_import', [self::class, 'import'], ['needs_context' => true]),
+            new TwigFunction('smarty_import_start', [self::class, 'importStart'], ['needs_context' => true]),
             new TwigFunction('smarty_block_vars', [self::class, 'blockVars'], ['needs_context' => true]),
             new TwigFunction('smarty_php', static fn (string $fn, ...$args) => $fn(...$args)),
             new TwigFunction('smarty_ref', [self::class, 'callRef'], ['needs_context' => true]),
@@ -687,7 +689,8 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
             new TwigFunction('smarty_to_array', static fn ($v) => (array)$v),
             new TwigFunction('smarty_array_set', [self::class, 'arraySet']),
             new TwigFunction('smarty_config_load', [self::class, 'configLoad']),
-            new TwigFunction('smarty_config_restore', [self::class, 'configRestore']),
+            new TwigFunction('smarty_config_save', [self::class, 'configSave'], ['needs_context' => true]),
+            new TwigFunction('smarty_config_restore', [self::class, 'configRestore'], ['needs_context' => true]),
             new TwigFunction('smarty_section', [self::class, 'section']),
             new TwigFunction('smarty_range', [self::class, 'range']),
             new TwigFunction('smarty_forever', static function () { for ($i = 0; ; ++$i) { yield $i; } }),
@@ -868,10 +871,10 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         }
     }
 
-    /** ... and pick it up after the {% include %}. $keep = false: the same template, but this {include} has no scope */
+    /** ... and pick it up after the {% include %}. $keep = false: the same template, but this {include} has no scope, so forget it */
     public static function import(array &$context, string $self, bool $keep = true): void
     {
-        $seen = $context['_smarty_import'] ?? 0;
+        $seen = $keep ? $context['_smarty_import'] ?? 0 : $context['_smarty_import_start'];
         foreach (self::$exports as $k => [$v, $from, $id]) {
             if ($id > $seen && $from !== $self) {
                 $keep && $context[$k] = $v;
@@ -883,27 +886,37 @@ class SmartyTwigExtension extends AbstractExtension implements GlobalsInterface
         $context['_smarty_import'] = self::$exportId;
     }
 
-    /** @param string|null $self the template, if the variables must not be visible for the one which includes it */
-    public static function configLoad($file, $section = null, ?string $self = null): void
+    /** in front of an {% include %} without a scope: everything older still belongs to somebody else */
+    public static function importStart(array &$context): void
     {
-        $before = SmartyTwig::last()->getConfigVars();
-        $after = SmartyTwig::last()->configLoad($file, $section)->getConfigVars();
-        if ($self !== null) {
-            self::$configVars[$self] ??= $before;
+        $context['_smarty_import_start'] = self::$exportId;
+    }
 
-            return;
-        }
-        foreach (self::$configVars as &$vars) {
-            $vars = array_filter($after, static fn ($v, $k) => !array_key_exists($k, $before) || $before[$k] !== $v, ARRAY_FILTER_USE_BOTH) + $vars;
+    /** @param bool $isLocal the variables must not be visible for the template which includes this one, see configSave() */
+    public static function configLoad($file, $section = null, bool $isLocal = false): void
+    {
+        $smarty = SmartyTwig::last();
+        $smarty->configLoad($file, $section);
+        if (!$isLocal && self::$savedConfigs !== null && count(self::$savedConfigs) > 0) {
+            $loaded = SmartyTwig::parseConfig($smarty->findConfig($file), $section);
+            foreach (self::$savedConfigs as $saved => $_) {
+                $saved->exchangeArray($loaded + $saved->getArrayCopy());
+            }
         }
     }
 
-    public static function configRestore(string $self): void
+    /** The first line of a template with a local {config_load}. It's part of the context: recursive templates have one each, and it's gone after an exception. */
+    public static function configSave(array &$context): void
     {
-        if (isset(self::$configVars[$self])) {
-            SmartyTwig::last()->smarty->configVars = self::$configVars[$self];
-            unset(self::$configVars[$self]);
-        }
+        self::$savedConfigs ??= new WeakMap();
+        self::$savedConfigs[$context['_smarty_config'] = new ArrayObject(SmartyTwig::last()->smarty->configVars)] = true;
+    }
+
+    /** ... and the last line */
+    public static function configRestore(array &$context): void
+    {
+        SmartyTwig::last()->smarty->configVars = $context['_smarty_config']->getArrayCopy();
+        unset(self::$savedConfigs[$context['_smarty_config']], $context['_smarty_config']);
     }
 
     /** Smarty has one scope per template, Twig has one per block: remember the variables at the end of a block, get them after it. */

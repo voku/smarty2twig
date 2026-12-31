@@ -138,6 +138,19 @@ $check($code === 1 && str_contains($out, '1 of 1 compile with Twig') && str_cont
 // errors
 $check($run("$tmp/nope")[0] === 2 && $run($d, '--foo')[0] === 2 && $run()[0] === 2, 'wrong arguments: exit code 2');
 
+// an exception in the middle of a template doesn't leave anything behind for the next one
+$d = $new('exception', [
+    'index.php' => "<?php\n\$s = new Smarty();\n\$s->setTemplateDir(__DIR__ . '/templates')->setConfigDir(__DIR__ . '/configs')->setCompileDir(__DIR__ . '/c');\n"
+        . "foreach (['base' => true, 'inner' => false] as \$x => \$fail) {\n    \$s->clearConfig();\n    \$s->configLoad(\"\$x.conf\");\n    \$s->assign('fail', \$fail);\n"
+        . "    try {\n        echo \$s->fetch('a.tpl');\n    } catch (Throwable) {\n        echo 'exception,';\n    }\n}\n",
+    'templates/a.tpl' => "{include file='b.tpl'}after:{#x#}", 'templates/b.tpl' => '{if $fail}{config_load file="outer.conf"}{intdiv(1, 0)}{/if}',
+    'configs/base.conf' => 'x = base', 'configs/inner.conf' => 'x = inner', 'configs/outer.conf' => 'x = outer',
+]);
+[$code, $out] = $run($d, "$tmp/exception-out");
+file_put_contents("$tmp/exception-out/run.php", '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php'; require __DIR__ . '/index.php';");
+$out = (string)shell_exec('php ' . escapeshellarg("$tmp/exception-out/run.php") . ' 2>&1');
+$check($code === 0 && $out === 'exception,after:inner', 'no config variables left after an exception', $out);
+
 exec('rm -rf ' . escapeshellarg($tmp));
 echo $fail ? "$fail checks failed\n" : "all checks passed\n";
 exit($fail ? 1 : 0);

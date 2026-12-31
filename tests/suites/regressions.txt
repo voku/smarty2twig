@@ -1,0 +1,181 @@
+# Our own: bugs found by reviews of the converter, not taken from another project
+---
+{$v="base"}{include "mid.tpl"}|{$v}{if false}{include "leaf.tpl" scope=parent}{/if}
+>>> mid.tpl
+{$v="global" scope=global}{include "leaf.tpl"}
+>>> leaf.tpl
+{$w=1}
+---
+{config_load "base.conf"}{include "child.tpl"}{#x#}
+>>> child.tpl
+{config_load "outer.conf"}{config_load "outer.conf" scope=global}{#x#}
+>>> base.conf
+x = base
+>>> outer.conf
+x = outer
+---
+{config_load "base.conf"}{include "child.tpl"}{#x#}{#y#}
+>>> child.tpl
+{config_load "outer.conf"}{config_load "outer.conf" "s" scope=global}{#x#}{#y#}
+>>> base.conf
+x = base
+y = base
+>>> outer.conf
+x = outer
+[s]
+y = s
+[t]
+y = t
+---
+{include "node.tpl" n=1}
+>>> node.tpl
+{if $n}{config_load file="outer.conf"}{/if}{#x#}{if $n}[{include "node.tpl" n=0}]{#x#}{/if}
+>>> outer.conf
+x = outer
+---
+{config_load "base.conf"}{include "node.tpl" n=3}{#x#}
+>>> node.tpl
+{#x#}{if $n is odd}{config_load file="outer.conf"}{/if}{#x#}{if $n}[{include "node.tpl" n=$n-1}]{#x#}{/if}
+>>> base.conf
+x = base
+>>> outer.conf
+x = outer
+---
+{extends "mid.tpl"}{block a}C{/block}
+>>> mid.tpl
+{extends "base.tpl"}{block a}M{block b}X{$smarty.block.child}Y{/block}N{/block}
+>>> base.tpl
+{block a}B{/block}
+---
+{extends "mid.tpl"}{block a}C{/block}
+>>> mid.tpl
+{extends "base.tpl"}{block a}M{block b}X{/block}{$smarty.block.child}N{/block}
+>>> base.tpl
+{block a}B{/block}
+---
+{setfilter cat:"x"}{assign var=i value=1}{$i++}{/setfilter}
+---
+{setfilter cat:"<x>"}{assign var=i value=1}{$i++}|{$i--}{/setfilter}{$i}
+>>> settings.json
+{"modes": ["off", "raw"]}
+---
+{assign var=a value=[1,0]}{if ($x[] = array_pop($a))}Y{else}N{/if}|{$a|count}
+---
+{assign var=a value=[1,0,1]}{if $x[array_pop($a)] = array_pop($a)}Y{else}N{/if}|{$a|count}|{$x|json_encode nofilter}
+---
+{$i = 0}{if $x[$i++] = 5}Y{else}N{/if}|{$i}|{$x|json_encode nofilter}
+---
+{assign var=a value=[1,0]}{if $x = array_pop($a)}Y{else}N{/if}|{$a|count}{if $y.k = array_pop($a)}Y{else}N{/if}|{$a|count}{$y.k}
+---
+{extends "mid.tpl"}{block a}C{/block}{block a_2}D{/block}
+>>> mid.tpl
+{extends "base.tpl"}{block a append}M{/block}
+>>> base.tpl
+{block a}B{/block}|{block a_2}A2{/block}
+---
+{extends "mid.tpl"}{block a}C{/block}
+>>> mid.tpl
+{extends "base.tpl"}{block a}M{$smarty.block.child}N{$smarty.block.child}P{/block}
+>>> base.tpl
+{block a}B{/block}
+---
+{extends "base.tpl"}{block a}C{/block}
+>>> base.tpl
+{block a}M{$smarty.block.child}N{$smarty.block.child}P{/block}
+---
+{block a assign=x}Hi{/block}{if $x === 'Hi'}Y{else}N{/if}
+---
+{block a assign=x}<b>Hi</b>{/block}{$x}
+---
+{$rows=[[1,2],[3,4],[5,6]]}{$i=0}{array_shift($rows[$i++])}|{$i}|{$rows|json_encode nofilter}
+---
+{include "a.tpl"}|{include "a.tpl"}|{#x#}
+>>> a.tpl
+
+ {config_load "o.conf"}
+{#x#}
+>>> o.conf
+x = outer
+---
+{include "a.tpl"}|{#x#}
+>>> a.tpl
+
+
+{* c *}
+{config_load "o.conf"}
+{#x#}
+>>> o.conf
+x = outer
+---
+{extends "b.tpl"}{block a}{#x#}{/block}
+>>> b.tpl
+{include "i.tpl"}{#x#}
+>>> i.tpl
+{config_load "o.conf"}{block a}B{/block}{#x#}
+>>> o.conf
+x = outer
+---
+a
+{include "leaf.tpl"}
+b{$w}
+{include "leaf.tpl" scope=parent}
+c{$w}
+>>> leaf.tpl
+{$w=1}L
+---
+{foreach [1,2] as $q}{$v=$q scope=global}{include "leaf.tpl"}{$w}{$v}{/foreach}{include "leaf.tpl" scope=parent}{$w}
+>>> leaf.tpl
+{$w=1}L
+---
+{block a}[{$smarty.block.child}]{/block}{block a}<{$smarty.block.child}>{/block}
+---
+{extends "b.tpl"}{block a}C{/block}
+>>> b.tpl
+{block a}[{$smarty.block.child}]{/block}|{block a}<{$smarty.block.child}>{/block}
+---
+{extends "b.tpl"}{block a}C{$q=5}{$q}{/block}
+>>> b.tpl
+{block a}
+{$smarty.block.child}
+x
+{$smarty.block.child}
+y{/block}
+{$q}
+---
+{extends "m.tpl"}{block a}C{/block}
+>>> m.tpl
+{extends "b.tpl"}{block a append}{if 0}{$smarty.block.child}{else}<{$smarty.block.child}>{/if}{/block}
+>>> b.tpl
+{block a}B{/block}
+---
+{extends "m.tpl"}{block a}<b>C</b>{/block}
+>>> m.tpl
+{extends "b.tpl"}{block a hide}1{$smarty.block.child}2{$smarty.block.child}3{/block}
+>>> b.tpl
+{block a}B{/block}
+---
+{extends "m.tpl"}{block "a-2"}D{/block}{block a}C{/block}
+>>> m.tpl
+{extends "b.tpl"}{block a append}M{/block}
+>>> b.tpl
+{block a}B{/block}{block "a-2"}A{/block}
+---
+{$i=3}{$i++ nofilter}
+{$i--}
+{$i}
+---
+{$x=[]}{if $x[] = $x|count}Y{else}N{/if}{$x|json_encode nofilter}{if $x.a.b = "0"}Y{else}N{/if}{if $x[$x[0]] = 7}Y{/if}{$x|json_encode nofilter}
+---
+{$m=[]}{if preg_match("/(b)(.)/", "abc", $m)}{$m[2]}{/if}{$r=[[3,1,2]]}{$y=sort($r[0])}{$r[0]|implode:","}{$k=0}{$q=[[1],[2]]}{array_pop($q[$k])}{$q|json_encode nofilter}
+---
+{foreach [1,2,3] as $q}{$i=0}{while $i < $q@iteration}{$i++}{/while},{/foreach}
+---
+{$n=0}{while $x[] = $n++ < 3}{$n}{/while}{$x|json_encode nofilter}
+---
+{$n=[0,1,2]}{while ($x = array_pop($n))}{$x}{foreach [1,2] as $z}{if $z@last}{break}{/if}{/foreach}{/while}
+---
+{extends "b.tpl"}{block a}C{/block}
+>>> b.tpl
+{include "i.tpl"}|{include "i.tpl"}
+>>> i.tpl
+{block a}[{$smarty.block.child}]{/block}

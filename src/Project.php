@@ -596,6 +596,20 @@ final class Project
         return $id !== $name && preg_match('~block\s+(?:name\s*=\s*)?["\']?' . $id . '\b(?!-)~', $this->allTemplates) ? preg_replace('~\W~', '__', $name) : $id;
     }
 
+    /** "a_2" for the content which the next level of {extends} adds to the block "a", see blockLevel(): there can be a real {block a_2}, too */
+    public function innerBlockName(string $id, int $level): string
+    {
+        $used = &$this->cache['block names'];
+        if ($used === null) {
+            preg_match_all('~\bblock\s([^\n]*)~', $this->allTemplates, $m);
+            preg_match_all('~[\w.-]+~', implode("\n", $m[1]), $m);
+            $used = array_fill_keys(array_map($this->blockName(...), array_unique($m[0])), true);
+        }
+        for ($name = "{$id}_$level"; isset($used[$name]); $name .= '_');
+
+        return $name;
+    }
+
     /** @return string|null path of the included template, if it has blocks which are overridden by a template with {extends} */
     public function includeWithOverriddenBlocks(string $file, string $name): ?string
     {
@@ -710,7 +724,7 @@ final class Project
                     }
                 } elseif (preg_match('~^/\s*block\b~', $t['value'])) {
                     --$depth;
-                } elseif ($depth > 0 && preg_match('~^(\$smarty\.block\.child|(block_)?child\b)~i', $t['value'])) {
+                } elseif ($depth === 1 && preg_match('~^(\$smarty\.block\.child|(block_)?child\b)~i', $t['value'])) {
                     $blocks[$name] = true;
                 }
             }
