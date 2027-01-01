@@ -171,20 +171,37 @@ $check($code === 0 && $out === '&lt;b&gt;<b>', 'Smarty::muteExpectedErrors(), ad
 $d = $new('smarty5', ['index.php' => "<?php\n\$smarty->setDefaultModifiers(['trim']);\nclass Foo extends \\Smarty\\Extension\\Base {}\n", 'b.php' => "<?php\nuse Smarty\\Extension\\{Foo, Base as B};\n", 'templates/a.tpl' => '{$a}']);
 [$code, $out] = $run($d, "$tmp/smarty5-out");
 $report = file_get_contents("$tmp/smarty5-out/smarty2twig-report.md");
-$check($code === 1 && str_contains($report, '`index.php:2` default modifiers are ignored, add them to the templates: trim') && str_contains($report, '`index.php:3` extensions of Smarty 5') && str_contains($report, '`b.php:2` extensions of Smarty 5'), 'default modifiers and extensions are reported', $report);
-foreach ([ // PHP => [autoescape, modifiers in the report]
-    '->addDefaultModifiers(["escape", "trim"])' => ['html', 'trim'],
-    '->addDefaultModifiers([])->assign("x", "escape")' => ['off', null],
-    "->default_modifiers = array('escape:\"html\"', '@strip_tags:1')" => ['html', 'strip_tags'],
-    '->default_modifiers[] = "escape"' => ['html', null],
-    '->default_modifiers = array()' => ['off', null],
-    '->setDefaultModifiers($modifiers)' => ['off', '$modifiers'],
-] as $php => [$autoescape, $others]) {
-    $d = $new('modifiers', ['index.php' => "<?php\n\$smarty = new Smarty();\n\$smarty$php;\n", 'templates/a.tpl' => '{$a}']);
-    $run($d, "$tmp/modifiers-out", '--force');
+$check($code === 1 && str_contains($report, '`index.php:2` default modifiers because of this line, they are added to all templates, also to the ones of other Smarty objects: trim') && str_contains($report, '`index.php:3` extensions of Smarty 5') && str_contains($report, '`b.php:2` extensions of Smarty 5'), 'default modifiers and extensions are reported', $report);
+foreach ([ // PHP => [autoescape, template {$a}, default modifiers in the report]
+    '$s->addDefaultModifiers(["escape", "trim"]);' => ['html', '{{ a|trim }}', 'added: trim'],
+    '$s->addDefaultModifiers([])->assign("x", "escape");' => ['off', '{{ a }}', null],
+    '$s->default_modifiers = array(\'escape:"html"\', "strip_tags:1");' => ['html', '{{ a|escape|strip_tags|raw }}', 'added: escape:"html", strip_tags:1'],
+    '$s->default_modifiers[] = "escape";' => ['html', '{{ a }}', null],
+    '$s->default_modifiers[] = "trim"; $s->default_modifiers[] = "escape";' => ['html', '{{ a|trim }}', 'added: trim'],
+    '$s->default_modifiers = array();' => ['off', '{{ a }}', null],
+    '$s->default_modifiers = array("escape:html");' => ['html', '{{ a }}', null],
+    '$s->setDefaultModifiers(["htmlspecialchars"]);' => ['html', '{{ a }}', null],
+    '$s->setDefaultModifiers("escape:\"url\"");' => ['off', '{{ a|url_encode }}', 'added: escape:"url"'],
+    '$s->setDefaultModifiers([\'escape:"javascript"\']);' => ['off', "{{ a|smarty_escape('javascript') }}", 'added: escape:"javascript"'],
+    '$s->setDefaultModifiers(array(0 => \'default:""\'));' => ['off', "{{ a|default('') }}", 'added: default:""'],
+    'return ["tpl" => ["default_modifiers" => ["escape:\"html\""], "left_delimiter" => "{"]];' => ['html', '{{ a }}', null],
+    'return ["default_modifiers" => ["trim"], "x" => "escape"];' => ['off', '{{ a|trim }}', 'added: trim'],
+    '// $s->default_modifiers = ["escape"];' . "\n/* \$s->default_modifiers = ['trim']; */" => ['off', '{{ a }}', null],
+    'if ($s->default_modifiers == ["escape"]) {}' => ['off', '{{ a }}', null],
+    '$s->setDefaultModifiers($modifiers);' => ['off', '{{ a }}', 'warning: $modifiers'],
+    '$s->setDefaultModifiers($x ? ["escape"] : []);' => ['html', '{{ a }}', null],
+    '$s->setDefaultModifiers(["trim"]); $t->setDefaultModifiers(["trim"]);' => ['off', '{{ a|trim }}', 'added: trim'],
+    '$s->setDefaultModifiers(["trim"]); $t->setDefaultModifiers(["upper"]);' => ['off', '{{ a }}', 'warning: trim, upper'],
+    '$s->setDefaultModifiers(["escape"]); $t->setDefaultModifiers([\'escape:"url"\']);' => ['html', '{{ a }}', 'error: escape:"url"'],
+    '$s->setDefaultModifiers(["foo bar"]);' => ['off', '{{ a }}', 'warning: foo bar'],
+] as $php => [$autoescape, $twig, $expected]) {
+    $p = $new('modifiers', ['index.php' => "<?php\n\$s = new Smarty();\n$php\n", 'templates/a.tpl' => '{$a}']);
+    [$code] = $run($p, "$tmp/modifiers-out", '--force');
     $report = file_get_contents("$tmp/modifiers-out/smarty2twig-report.md");
-    preg_match('~default modifiers.*: (.*)~', $report, $m);
-    $check(str_contains($report, "autoescape: `$autoescape`") && ($m[1] ?? null) === $others, "\$smarty$php", $report);
+    preg_match_all('~default modifiers .*?(added|ignored).*?: (.*)~', $report, $m);
+    $found = $m[1] ? ($m[1][0] === 'added' ? 'added' : ($code ? 'error' : 'warning')) . ': ' . implode(', ', $m[2]) : null;
+    $code = file_get_contents("$tmp/modifiers-out/templates/a.twig");
+    $check(str_contains($report, "autoescape: `$autoescape`") && $code === $twig && $found === $expected, $php, "$code\n$found\n$report");
 }
 
 // escaping & sandbox: nothing gets lost
@@ -391,6 +408,28 @@ $check($out === str_repeat("original original clone admin< &lt;[1]&lt;&lt;\n", 2
 $filters = '$f = fn ($n) => fn ($html) => $html . $n; $s = $new(false); $s->registerFilter("output", $f(1)); $s->registerFilter("output", $f(2)); echo $s->fetch("b.tpl"); $s->unregisterFilter("output", $f(1)); echo " ", $s->fetch("b.tpl");';
 $out = $bootstrap("$tmp/escape-out", $object . $filters) . ' | ' . $bootstrap("$tmp/escape-out", "SmartyTwig::\$smarty5 = false;\n" . $object . $filters);
 $check($out === '<12 <12 | <2 <', 'closures as output filters: all of them run in Smarty 5, only the last one in Smarty 4', $out);
+
+// default modifiers: the whole project, compared with the output of real Smarty 5
+$template = '{$x}|{$x|raw}|{$x|escape:"quotes"}|{setfilter upper}{$x}{/setfilter}|{$x nofilter}';
+foreach ([
+    ['htmlspecialchars', 'false', ' &lt;b&gt;| &lt;b&gt;| &lt;b&gt;| &lt;B&gt;| <b>'], // Smarty: <B>, {setfilter} replaces the default modifiers; that can't be on purpose
+    ['htmlspecialchars', 'true', ' &lt;b&gt;| &lt;b&gt;| &lt;b&gt;| &lt;B&gt;| <b>'], // once instead of twice
+    ["trim', 'escape", 'true', '&lt;b&gt;|<b>|<b>| &lt;B&gt;| <b>'],
+    ['escape:"url"', 'false', '%20%3Cb%3E|%20%3Cb%3E|%20%3Cb%3E| <B>| <b>'],
+    ['escape:"url"', 'true', '%20%3Cb%3E|%20%3Cb%3E|%20%3Cb%3E| &lt;B&gt;| <b>'],
+] as [$modifiers, $escapeHtml, $expected]) {
+    $p = $new('modifiers5', ['templates/a.tpl' => $template, 'index.php' => "<?php\n\$s = new \\Smarty\\Smarty();\n\$s->setTemplateDir(__DIR__ . '/templates')->setCompileDir(__DIR__ . '/c');\n"
+        . "\$s->setEscapeHtml($escapeHtml);\n\$s->setDefaultModifiers(['$modifiers']);\n\$s->assign('x', ' <b>')->display('a.tpl');\n"]);
+    [$code] = $run($p, "$tmp/modifiers5-out", '--force');
+    $out = $bootstrap("$tmp/modifiers5-out", "require __DIR__ . '/index.php';");
+    $check($code === 0 && $out === $expected, "Smarty 5: default modifiers ['$modifiers'], \$escape_html = $escapeHtml", $out . "\n" . file_get_contents("$tmp/modifiers5-out/templates/a.twig"));
+}
+foreach (["['trim', 'htmlspecialchars']", "['escape:\"url\"']", "['default:\"-\"', 'escape', 'replace:\"&\":\"+\"']"] as $modifiers) { // the same modifiers for both sides
+    $p = $new('verify-modifiers', ['templates/a.tpl' => '{$x}{$y|upper}{"$x{$y}{$y|cat:"<"}"}{$x nofilter}', 'index.php' => "<?php\n\$s = new Smarty();\n\$s->setDefaultModifiers($modifiers);\n"]);
+    $lines = [];
+    exec('php ' . escapeshellarg(dirname(__DIR__) . '/verify.php') . ' ' . escapeshellarg($p) . ' --seeds=20 2>&1', $lines, $code);
+    $check($code === 0, "verify.php, default modifiers $modifiers", implode("\n", $lines));
+}
 
 foreach (['html' => [0, 'Autoescaping: assumed to be on for both sides (index.php:4)'], 'raw' => [1, 'different: templates/b.tpl']] as $mode => [$expected, $text]) {
     $lines = [];

@@ -1,0 +1,134 @@
+# Default modifiers: $smarty->setDefaultModifiers([...]) changes every {$x}, but not {$x nofilter}, {foo} or "$x"
+>>> all.tpl
+{$a}|{$a nofilter}|{$a|upper}|{"x$a"}|{"x{$a}{$i+1}{#c#}"}|{'<i>'}|{#c#}|{$l|@count}|{$e|default:"<d>"}|{$neg}|{$o.name}|{$smarty.const.MY_SUITE_CONST}
+{capture assign=c}{$a}{/capture}{$c nofilter}|{capture name=d}{$i}{/capture}{$smarty.capture.d}|{$x = {$a}}{$x nofilter}|{$x = "{$a}-{$a|lower}"}{$x nofilter}|{$a assign=y}{$y nofilter}|{$i++}{$i}{$i}
+{sayHello to={$a}}|{sayHello to="{$a}{$i|cat:'<'}"}|{sayHello to=$a}|{strlen ($a)}|{if {$i} == 7}seven{/if}{if $a}{$a}{/if}|{foreach $l as $v}{$v@index}{$v}{/foreach}|{for $n = 1 to 2}{$n}{/for}|{not $e}{$i == 7}
+{include "sub.tpl" p={$i} q=$a}|{setfilter upper}{$a}{$a nofilter}{/setfilter}|{$long}
+>>> sub.tpl
+({$p}{$q}{$q nofilter})
+>>> layout.tpl
+<{block name=t}{$a}{/block}>
+>>> app.conf
+c = "<c>"
+>>> data.json
+{"a": "<A> 'q' & \"z\"", "i": 5, "e": "", "neg": -5, "l": ["<1>", "<2>"], "long": " a\nb  c ", "o": {"name": "<n>"}}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["dm"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["dm", "truncate:9:\"..\""]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"url\""]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"quotes\""]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"hex\""]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["default:\"-\""]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["strip_tags", "trim"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"javascript\""], "modes": ["off", "html"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["htmlspecialchars"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["htmlentities"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"html\""], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"htmlall\""], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["trim", "escape"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape", "trim"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape", "strip", "dm"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["dm", "escape"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape", "dm"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["strip_tags", "escape"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"url\"", "escape"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"html\":\"UTF-8\":false"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape:\"html\":\"UTF-8\":false", "trim"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["nl2br"], "modes": ["off"]}
+---
+{config_load "app.conf"}{include "all.tpl"}
+>>> settings.json
+{"default_modifiers": ["escape", "nl2br"], "modes": ["off"]}
+---
+{$a|escape}|{$a|htmlspecialchars}|{$long|nl2br}
+>>> settings.json
+{"default_modifiers": ["escape", "trim"], "modes": ["off"], "twig": "&lt;A&gt; &#039;q&#039; &amp; &quot;z&quot;|&lt;A&gt; &#039;q&#039; &amp; &quot;z&quot;|a<br />\nb  c"}
+---
+{$a|nl2br nofilter}|{$a|escape nofilter}|{$a|escape:"url"}|{$a|escape:"url" nofilter}
+>>> settings.json
+{"default_modifiers": ["escape", "dm"], "modes": ["off"]}
+---
+{$a|escape}|{$a|escape|upper}|{$a|escape:"quotes"}
+>>> settings.json
+{"default_modifiers": ["strip_tags", "escape"], "modes": ["off"]}
+---
+{$a|escape:"quotes"}|{$a|escape:"url"}|{$a|upper|truncate:3:"<"}|{"a{if $i}{$a}{$a|upper}{$i+1}{/if}"}
+>>> settings.json
+{"default_modifiers": ["escape"], "modes": ["off"]}
+---
+{extends "layout.tpl"}{block name=t}{$smarty.block.parent}-{$a}{/block}
+>>> settings.json
+{"default_modifiers": ["dm"]}
+---
+a{{$i}}{{$i}|cat:"b"}{"{$a|upper}"}{"{$i+1}"}{"{$i == 5}"}{"{!$i}"}{"{$i++}"}{"{strlen($a)}"}{"`$a|upper`"}
+>>> settings.json
+{"default_modifiers": ["dm"]}

@@ -58,7 +58,7 @@ $aux = [
     'base2.tpl' => "<{include file='part.tpl' p=5}\n{include file='part2.tpl'}{block name=c}{include 'part.tpl' p=6}{/block}|{\$p}>",
     'part.tpl' => "\npart{\$p}{block name=inpart}\nI{\$p}{/block}{\$p=7}\n", 'part2.tpl' => "{include file='part.tpl' p=8}",
     'case.php' => '<?php $s->registerPlugin("function", "fn"); $s->registerPlugin("function", "setvars"); $s->registerPlugin("modifier", "w", $x); $s->registerPlugin("modifier", "w2", $x);'
-        . '$s->registerPlugin("modifier", "slice", $x); $s->registerPlugin("block", "bl", $x); $s->registerPlugin(Smarty::PLUGIN_BLOCK, "rep", $x);',
+        . '$s->registerPlugin("modifier", "dm", $x); $s->registerPlugin("modifier", "slice", $x); $s->registerPlugin("block", "bl", $x); $s->registerPlugin(Smarty::PLUGIN_BLOCK, "rep", $x);',
 ];
 $conf = "title = \"The Title\"\nnum = 5\nflag = true\n# comment\nmulti = \"\"\"<a>\n b\"\"\"\n[Sec]\ninsec = 'in section'\n[Other]\ntitle = nope\n";
 
@@ -77,6 +77,7 @@ $demoSetup = static function ($s): void {
     ]);
     $s->registerPlugin('modifier', 'w', static fn ($x, ...$a) => '<' . (is_bool($x) ? var_export($x, true) : $x) . ($a ? ':' . implode(',', $a) : '') . '>');
     $s->registerPlugin('modifier', 'w2', static fn ($x) => json_encode($x));
+    $s->registerPlugin('modifier', 'dm', static fn ($x) => "<$x>");
     $s->registerPlugin('modifier', 'slice', static fn ($x, $n) => "slice$x$n");
     $s->registerPlugin('function', 'fn', static function ($p, $t) {
         if (isset($p['assign'])) {
@@ -127,7 +128,7 @@ foreach (['counter', 'cycle'] as $name) {
 $_GET['foo'] = 'GET';
 $_COOKIE['foo'] = 'COOKIE';
 $fail = $count = 0;
-$cases = array_map(static fn ($case) => [$case, $aux, 'off', []], require __DIR__ . '/cases.php');
+$cases = array_map(static fn ($case) => [$case, $aux, 'off', [], []], require __DIR__ . '/cases.php');
 /** "template\n>>> other.tpl\ntemplate\n>>> data.json\n{}" */
 $parse = static function (string $case): array {
     $parts = preg_split('~\n>>> (\S+)\n~', rtrim($case, "\n"), -1, PREG_SPLIT_DELIM_CAPTURE);
@@ -138,12 +139,14 @@ $parse = static function (string $case): array {
 
     return [$parts[0], $files];
 };
-// found by converting real projects: separated by "---", ">>> name.tpl" starts another file, every case runs without $escape_html, with it and with "|raw" instead
+// found by converting real projects: separated by "---", ">>> name.tpl" starts another file, every case runs without $escape_html, with it, with "|raw" instead
+// and with a default modifier which shows where default modifiers are used
 foreach (preg_split('~^---\n~m', file_get_contents(__DIR__ . '/dogfood.txt')) as $i => $case) {
     [$case, $files] = $parse($case);
     foreach (['off', 'html', 'raw'] as $mode) {
-        $cases["d$i-$mode"] = [$case, ['case.php' => $aux['case.php']] + $files, $mode, []];
+        $cases["d$i-$mode"] = [$case, ['case.php' => $aux['case.php']] + $files, $mode, [], []];
     }
+    $cases["d$i-modifiers"] = [$case, ['case.php' => $aux['case.php']] + $files, 'off', [], ['dm']];
 }
 // test suites of other projects, see suites/README.md: the same format + the variables, config files & settings of each case
 foreach (glob(__DIR__ . '/suites/*.txt') as $file) {
@@ -156,7 +159,10 @@ foreach (glob(__DIR__ . '/suites/*.txt') as $file) {
         unset($files['data.json'], $files['settings.json']);
         foreach ($settings['modes'] ?? ['off', 'html', 'raw'] as $mode) {
             $assigned = implode('', array_map(static fn ($name) => "\n\$s->assign('$name', \$x);", array_keys($settings['data'])));
-            $cases[basename($file, '.txt') . '-' . ($i + 1) . "-$mode"] = [$case, ['case.php' => $suitePlugins . $assigned] + $files, $mode, $settings];
+            $cases[basename($file, '.txt') . '-' . ($i + 1) . "-$mode"] = [$case, ['case.php' => $suitePlugins . $assigned] + $files, $mode, $settings, $settings['default_modifiers'] ?? []];
+        }
+        if (in_array('off', $settings['modes'] ?? ['off'], true) && !array_intersect_key($settings, ['default_modifiers' => 1, 'twig' => 1, 'report' => 1, 'smarty5' => 1])) {
+            $cases[basename($file, '.txt') . '-' . ($i + 1) . '-modifiers'] = [$case, ['case.php' => $suitePlugins . $assigned] + $files, 'off', $settings, ['dm']];
         }
     }
 }
@@ -166,13 +172,16 @@ if ($part !== null) {
     $k = 0;
     $cases = array_filter($cases, static function () use (&$k, $n, $of) { return $k++ % $of === $n - 1; });
 }
-foreach ($cases as $i => [$case, $files, $mode, $settings]) {
+foreach ($cases as $i => [$case, $files, $mode, $settings, $modifiers]) {
     if ($filter !== null && !str_contains($case, $filter) && $filter !== "#$i") {
         continue;
     }
     ++$count;
     $dir = "$tmp/$i";
     $setup = $settings ? $suiteSetup($settings) : $demoSetup;
+    if ($modifiers) {
+        $files['case.php'] .= "\n\$s->setDefaultModifiers(" . var_export($modifiers, true) . ');' . ($mode === 'html' ? "\n\$s->setEscapeHtml(true);" : '');
+    }
     foreach ($files + ['case.tpl' => $case] as $f => $c) {
         $path = str_ends_with($f, '.conf') ? "$dir/$f" : "$dir/t/$f";
         is_dir(dirname($path)) || mkdir(dirname($path), 0777, true);
@@ -190,6 +199,7 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
         $s = new Smarty();
         $s->setPluginsDir(["$tmp/plugins", SMARTY_PLUGINS_DIR])->setTemplateDir("$dir/t")->setCompileDir("$dir/c")->setCacheDir("$dir/cache")->setConfigDir($dir);
         $s->setEscapeHtml($mode === 'html');
+        $s->setDefaultModifiers($modifiers);
         if (isset($settings['left'])) {
             $s->setLeftDelimiter($settings['left']);
             $s->setRightDelimiter($settings['right']);
@@ -200,9 +210,13 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
     } catch (Throwable $e) {
         $expected = 'SMARTY: ' . $e->getMessage();
     }
+    if ($modifiers && str_contains($expected, 'Unsupported operand types')) { // "<1>" + 1
+        --$count;
+        continue;
+    }
     try {
         $p = new Project("$dir/t");
-        $p->scan([], ['autoescape' => $mode] + ($settings ? ['left' => $settings['left'] ?? '{', 'right' => $settings['right'] ?? '}', 'autoLiteral' => $settings['auto_literal'] ?? true, 'exactEscape' => true] : []));
+        $p->scan([], ($modifiers && $mode !== 'raw' ? ['left' => $settings['left'] ?? '{', 'right' => $settings['right'] ?? '}'] : ['autoescape' => $mode]) + ($settings ? ['left' => $settings['left'] ?? '{', 'right' => $settings['right'] ?? '}', 'autoLiteral' => $settings['auto_literal'] ?? true, 'exactEscape' => true] : []));
         $p->convert();
         foreach ($p->output as $f => $c) {
             is_dir(dirname("$dir/twig/$f")) || mkdir(dirname("$dir/twig/$f"), 0777, true);
@@ -212,6 +226,8 @@ foreach ($cases as $i => [$case, $files, $mode, $settings]) {
         $s = new SmartyTwig();
         $s->setTemplateDir("$dir/twig")->setCompileDir("$dir/c")->setCacheDir("$dir/cache")->setConfigDir($dir);
         $s->escape_html = $mode !== 'off';
+        $s->setDefaultModifiers($modifiers);
+        SmartyTwig::$templateModifiers = str_replace('"', '', $p->defaultModifiers[0]);
         $setup($s);
         $actual = $fetch($s, $settings);
     } catch (Throwable $e) {

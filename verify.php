@@ -377,7 +377,12 @@ $setup = static function (Smarty|SmartyTwig $s) use ($plugins, $p, $json, $short
             return smarty_modifier_escape($v, $type);
         });
     }
-    ($p->autoescape === 'html' || ($p->autoescape === 'raw' && ($p->escapedBy || $s instanceof SmartyTwig))) && $s->setEscapeHtml(true);
+    $escape = $p->autoescape === 'html' || ($p->autoescape === 'raw' && ($p->escapedBy || $s instanceof SmartyTwig));
+    if ($p->smartyModifiers && !$s instanceof SmartyTwig) { // they are part of the Twig templates
+        $s->setDefaultModifiers($p->smartyModifiers);
+        $escape = $escape && !preg_grep(Project::ESCAPES_HTML, $p->smartyModifiers);
+    }
+    $escape && $s->setEscapeHtml(true);
 };
 
 // ---- run

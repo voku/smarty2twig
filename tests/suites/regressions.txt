@@ -379,3 +379,27 @@ x = outer
 y = why
 >>> settings.json
 {"then": ["show.tpl"]}
+---
+{not $e}|{not $a}|{not $e && $a}
+>>> data.json
+{"a": "<a>", "e": ""}
+---
+{'<b>'|escape|nl2br}|{'<b>'|nl2br}|{$a|escape|nl2br}
+>>> data.json
+{"a": "<a>\nb"}
+>>> settings.json
+{"modes": ["off"]}
+---
+{$a assign=q}|{$q nofilter}|{$a|upper assign="r"}{$r nofilter}|{$q}
+>>> data.json
+{"a": "<a>"}
+---
+{strlen ($a)}|{strtoupper ($a)}|{strtoupper($a)}
+>>> data.json
+{"a": "<a>"}
+---
+{config_load "c.conf"}{"{#c#}"}|{"a{#c#}"}|{#c#}|{"{$a == '<a>'}"}
+>>> c.conf
+c = <c>
+>>> data.json
+{"a": "<a>"}
