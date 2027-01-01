@@ -107,6 +107,7 @@ class SmartyTwig
 
     /** raw values, like $tpl_vars */
     public static array $global_tpl_vars = [];
+    private const SETTINGS = ['template_dir', 'compile_dir', 'config_dir', 'cache_dir', 'plugins_dir', 'escape_html', 'default_modifiers'];
     private static ?self $last = null;
     private static ?self $running = null;
 
@@ -139,18 +140,39 @@ class SmartyTwig
     /** @internal */ public array $configVars = [];
     /** while a template is running: the config variables without the ones which are local in a template */
     private ?ArrayObject $globalConfig = null;
-    private ?Environment $twig = null;
-    private ?SmartyTwigLoader $loader = null;
-    /** @var array{array, mixed, string|false} the settings $twig is using */
-    private array $twigSettings = [];
+    /** an object of createTemplate() or createData(): $smarty has the settings and plugins */
+    private bool $isChild = false;
+    /** if createTemplate() has made this object for its template: the one it was called on */
+    private ?self $origin = null;
+    private SmartyTwigShared $shared;
 
     public function __construct()
     {
         $this->smarty = $this;
+        $this->shared = new SmartyTwigShared();
         self::$last = $this;
         if (isset($_SERVER['SCRIPT_NAME'])) {
             self::$global_tpl_vars['SCRIPT_NAME'] = $_SERVER['SCRIPT_NAME']; // {$SCRIPT_NAME} always exists
         }
+    }
+
+    /** like in Smarty: a clone has its own settings, variables and plugins */
+    public function __clone()
+    {
+        if ($this->isChild) {
+            return;
+        }
+        if (self::$smarty5) { // the plugins and filters are still the same ones
+            $this->registered = &$this->smarty->registered;
+        }
+        foreach (self::SETTINGS as $name) { // they can be references, see child()
+            $value = $this->$name;
+            unset($this->$name);
+            $this->$name = $value;
+        }
+        $this->configVars = $this->globalConfig?->getArrayCopy() ?? $this->configVars;
+        $this->globalConfig = $this->origin = null;
+        $this->smarty = $this;
     }
 
     // ---- variables
@@ -268,10 +290,7 @@ class SmartyTwig
                 if ($arg === $template) { // fetch($templateObject)
                     return $arg->fetch();
                 }
-                $clone = $this->createTemplate((string)$template, $arg); // fetch($tpl, $data)
-                $clone->tpl_vars += $this->tpl_vars;
-
-                return $clone->fetch();
+                return $this->createTemplate((string)$template, $arg, null, null, false)->fetch(); // fetch($tpl, $data)
             }
         }
         $name = $template ?? $this->template_resource ?? throw new SmartyTwigException('No template given.');
@@ -280,7 +299,8 @@ class SmartyTwig
         $config = SmartyTwigExtension::savedConfig($smarty, true); // {config_load} is local, also if there is an exception
         $isOutermost = $smarty->globalConfig === null;
         $smarty->globalConfig ??= $config;
-        $smarty->configVars = $this === $smarty ? $smarty->globalConfig->getArrayCopy() : array_replace($smarty->configVars, $this->configVars);
+        $smarty->configVars = $this->getConfigVars();
+        $user = $smarty->shared->user ?? $smarty->origin;
         try {
             $html = $this->getTwig()->render((string)$name, $this->allVars());
             foreach ($smarty->registered['output'] ?? [] as $filter) {
@@ -289,7 +309,8 @@ class SmartyTwig
         } finally {
             SmartyTwigExtension::restoreConfig($smarty, $config);
             $smarty->globalConfig = $isOutermost ? null : $smarty->globalConfig;
-            [self::$last, self::$running] = [$running ?? $smarty, $running];
+            [self::$last, self::$running] = [$running ?? $user ?? $smarty, $running];
+            $user?->getTwig();
         }
 
         return $html;
@@ -302,13 +323,24 @@ class SmartyTwig
 
     public function templateExists($name)
     {
-        return $this->getTwig()->getLoader()->exists((string)$name);
+        $user = $this->smarty->shared->user;
+        try {
+            return $this->getTwig()->getLoader()->exists((string)$name);
+        } finally {
+            $user?->getTwig();
+        }
     }
 
     public function createTemplate($template, $cacheId = null, $compileId = null, $parent = null, $doClone = true)
     {
-        $tpl = $this->child();
+        $smarty = $this->smarty;
+        if ($doClone && !self::$smarty5) { // $tpl->escape_html = true, $tpl->registerPlugin(), ... are only for this template
+            $smarty = clone $smarty;
+            $smarty->origin = $this->smarty->origin ?? $this->smarty;
+        }
+        $tpl = $smarty->child();
         $tpl->template_resource = (string)$template;
+        $tpl->parent = $this->smarty;
         foreach ([$cacheId, $parent] as $arg) {
             if (is_array($arg)) {
                 $tpl->tpl_vars = $arg;
@@ -322,7 +354,7 @@ class SmartyTwig
 
     public function createData($parent = null)
     {
-        $data = $this->child();
+        $data = $this->smarty->child();
         $data->parent = $parent;
 
         return $data;
@@ -332,8 +364,13 @@ class SmartyTwig
     private function child(): static
     {
         $child = clone $this;
+        $child->isChild = true;
+        $child->smarty = $this;
         $child->tpl_vars = $child->configVars = [];
         $child->parent = $child->template_resource = null;
+        foreach (self::$smarty5 ? [] : self::SETTINGS as $name) { // $tpl->escape_html is $tpl->smarty->escape_html; Smarty 5 has no such properties
+            $child->$name = &$this->$name;
+        }
 
         return $child;
     }
@@ -460,7 +497,8 @@ class SmartyTwig
     /** @internal the object handed to Smarty plugins as $template / $smarty; writes end up in the Twig context */
     public static function pluginTemplate(array $context): self
     {
-        $tpl = self::last()->createTemplate('');
+        $tpl = self::last()->smarty->child();
+        $tpl->template_resource = '';
         $tpl->tpl_vars = $context;
 
         return $tpl;
@@ -482,8 +520,11 @@ class SmartyTwig
 
     public function getConfigVars($name = null)
     {
-        $global = $this->smarty->globalConfig;
-        $vars = $this === $this->smarty && $global !== null ? $global->getArrayCopy() : array_replace($this->smarty->configVars, $this->configVars);
+        $vars = match (true) {
+            $this === $this->smarty => $this->globalConfig?->getArrayCopy() ?? $this->configVars,
+            $this->parent instanceof self => array_replace($this->parent->getConfigVars(), $this->configVars),
+            default => array_replace($this->smarty->configVars, $this->configVars), // plugins get the ones of the running template
+        };
 
         return $name === null ? $vars : ($vars[$name] ?? '');
     }
@@ -697,33 +738,49 @@ class SmartyTwig
 
     // ---- Twig
 
-    /** The underlying Twig environment, e.g. to add your own extensions while migrating. */
+    /**
+     * The underlying Twig environment, e.g. to add your own extensions while migrating.
+     * It's always the same object, also for clones of $smarty: it may have a sandbox, another loader, ... Only the settings are changed.
+     */
     public function getTwig(): Environment
     {
         $s = $this->smarty;
         if ($s !== $this) {
             return $s->getTwig();
         }
+        $shared = $this->shared;
+        $shared->user = $this;
+        if (self::$running === null) { // the plugins belong to the settings
+            self::$last = $this;
+        }
         $settings = [(array)$this->template_dir, $this->compile_dir, $this->autoescape()];
-        if ($settings === $this->twigSettings) { // legacy code changes the public properties at any time
-            return $this->twig;
+        if ($settings === $shared->settings) { // legacy code changes the public properties at any time
+            return $shared->twig;
         }
         [$dirs, $compileDir, $autoescape] = $settings;
-        if ($this->twig === null) {
-            $this->loader = new SmartyTwigLoader($dirs);
-            $this->twig = new SmartyTwigEnvironment($this->loader, ['cache' => self::cacheDir($compileDir), 'auto_reload' => true, 'autoescape' => $autoescape, 'strict_variables' => false]);
-            self::install($this->twig, [], true);
-        } else { // always the same object: the application may have added a sandbox, a loader, ...
-            if ($dirs !== $this->twigSettings[0]) {
-                $this->loader->setDirs($dirs);
-                self::forgetTemplates($this->twig->getLoader());
+        if ($shared->twig === null) {
+            $shared->loader = new SmartyTwigLoader($dirs);
+            $shared->twig = new SmartyTwigEnvironment($shared->loader, ['cache' => self::cacheDir($compileDir), 'auto_reload' => true, 'autoescape' => $autoescape, 'strict_variables' => false]);
+            self::install($shared->twig, [], true);
+        } else {
+            if ($dirs !== $shared->settings[0]) {
+                $shared->loader->setDirs($dirs);
+                self::forgetTemplates($shared->twig->getLoader());
             }
-            $compileDir === $this->twigSettings[1] || $this->twig->setCache(self::cacheDir($compileDir));
-            $autoescape === $this->twigSettings[2] || $this->twig->getExtension(Twig\Extension\EscaperExtension::class)->setDefaultStrategy($autoescape);
+            $compileDir === $shared->settings[1] || $shared->twig->setCache(self::cacheDir($compileDir));
+            $autoescape === $shared->settings[2] || $shared->twig->getExtension(Twig\Extension\EscaperExtension::class)->setDefaultStrategy($autoescape);
         }
-        $this->twigSettings = $settings;
+        $shared->settings = $settings;
 
-        return $this->twig;
+        return $shared->twig;
+    }
+
+    /** @internal before every template, also for {include}: a plugin can change the settings, or use getTwig() of a clone */
+    public static function useSettings(Environment $twig): void
+    {
+        if (self::$running?->shared->twig === $twig) {
+            self::$running->getTwig();
+        }
     }
 
     /** ChainLoader::exists() remembers its results */
@@ -824,11 +881,23 @@ class SmartyTwig
     }
 }
 
+/** @internal what an object has in common with its clones */
+final class SmartyTwigShared
+{
+    public ?Environment $twig = null;
+    public ?SmartyTwigLoader $loader = null;
+    /** @var array{}|array{array, mixed, string|false} the settings $twig is using */
+    public array $settings = [];
+    /** whose settings they are */
+    public ?SmartyTwig $user = null;
+}
+
 /** Older versions of Twig compile a template only once, even if it's used with and without autoescaping: whoever came first decided about it. */
 class SmartyTwigEnvironment extends Environment
 {
     public function getTemplateClass(string $name, ?int $index = null): string
     {
+        SmartyTwig::useSettings($this);
         $strategy = $this->getExtension(Twig\Extension\EscaperExtension::class)->getDefaultStrategy($name);
 
         return parent::getTemplateClass($name) . ($strategy === false ? '' : '_' . preg_replace('~\W~', '_', $strategy)) . ($index === null ? '' : "___$index");
