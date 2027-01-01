@@ -243,6 +243,29 @@ foreach (['addTemplateDir', 'prependTemplateDir', 'setTemplateDir', 'setCompileD
     $check(str_contains($out, "$name: same object, admin, db$x, path, SecurityNotAllowedFilterError, gone\n"), "$name() keeps the sandbox and the loaders of the application", $out);
 }
 
+$out = $bootstrap("$tmp/escape-out", $object . <<<'PHP'
+    foreach ([false, true] as $chain) {
+        foreach ([[], [__DIR__ . '/nope'], [__DIR__ . '/admin']] as $dirs) {
+            $s = $new(false);
+            $loaders = [$s->getTwig()->getLoader(), new Twig\Loader\ArrayLoader()];
+            $chain && $s->getTwig()->setLoader(new Twig\Loader\ChainLoader([new Twig\Loader\ChainLoader($loaders)]));
+            foreach ([0, 1] as $pass) {
+                foreach (['b.tpl', 'c.tpl'] as $name) {
+                    try {
+                        echo $s->templateExists($name) ? '+' : '-', $s->fetch($name), ' ';
+                    } catch (Twig\Error\LoaderError) {
+                        echo 'x ';
+                    }
+                }
+                $s->setTemplateDir($dirs);
+            }
+            $s->setTemplateDir(__DIR__);
+            echo $chain && $s->getTwig()->getLoader()->getLoaders()[0]->getLoaders() !== $loaders ? 'other loaders ' : '', '| ';
+        }
+    }
+    PHP);
+$check($out === str_repeat('+< -x -x -x | +< -x -x -x | +< -x -x +admin | ', 2), 'templates of the old directories are gone, also with a ChainLoader', $out);
+
 $filters = '$f = fn ($n) => fn ($html) => $html . $n; $s = $new(false); $s->registerFilter("output", $f(1)); $s->registerFilter("output", $f(2)); echo $s->fetch("b.tpl"); $s->unregisterFilter("output", $f(1)); echo " ", $s->fetch("b.tpl");';
 $out = $bootstrap("$tmp/escape-out", $object . $filters) . ' | ' . $bootstrap("$tmp/escape-out", "SmartyTwig::\$smarty5 = false;\n" . $object . $filters);
 $check($out === '<12 <12 | <2 <', 'closures as output filters: all of them run in Smarty 5, only the last one in Smarty 4', $out);

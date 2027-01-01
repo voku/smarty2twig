@@ -714,13 +714,32 @@ class SmartyTwig
             $this->twig = new SmartyTwigEnvironment($this->loader, ['cache' => self::cacheDir($compileDir), 'auto_reload' => true, 'autoescape' => $autoescape, 'strict_variables' => false]);
             self::install($this->twig, [], true);
         } else { // always the same object: the application may have added a sandbox, a loader, ...
-            $dirs === $this->twigSettings[0] || $this->loader->setDirs($dirs);
+            if ($dirs !== $this->twigSettings[0]) {
+                $this->loader->setDirs($dirs);
+                self::forgetTemplates($this->twig->getLoader());
+            }
             $compileDir === $this->twigSettings[1] || $this->twig->setCache(self::cacheDir($compileDir));
             $autoescape === $this->twigSettings[2] || $this->twig->getExtension(Twig\Extension\EscaperExtension::class)->setDefaultStrategy($autoescape);
         }
         $this->twigSettings = $settings;
 
         return $this->twig;
+    }
+
+    /** ChainLoader::exists() remembers its results */
+    private static function forgetTemplates(Twig\Loader\LoaderInterface $loader): void
+    {
+        if (!$loader instanceof Twig\Loader\ChainLoader) {
+            return;
+        }
+        array_map(self::forgetTemplates(...), $loader->getLoaders());
+        if (property_exists($loader, 'hasSourceCache')) {
+            (function () {
+                $this->hasSourceCache = [];
+            })->call($loader);
+        } else { // the only public method which does it, but the chain gets longer every time
+            $loader->addLoader(new Twig\Loader\ArrayLoader());
+        }
     }
 
     private static function cacheDir($compileDir): string|false
@@ -835,8 +854,9 @@ class SmartyTwigLoader extends Twig\Loader\FilesystemLoader
         foreach ($this->getNamespaces() as $namespace) {
             $added[$namespace] = array_diff($this->getPaths($namespace), $this->dirs);
         }
-        $this->paths = $this->cache = $this->errorCache = $this->dirs = [];
-        $this->setPaths([]);
+        $this->setPaths([__DIR__]); // only a directory which exists clears all caches of Twig
+        $this->paths = [self::MAIN_NAMESPACE => []];
+        $this->dirs = [];
         foreach ($dirs as $key => $dir) {
             if (is_dir((string)$dir)) {
                 $this->addPath((string)$dir);
