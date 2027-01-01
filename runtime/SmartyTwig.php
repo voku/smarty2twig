@@ -69,11 +69,25 @@ class SmartyTwigCompiler
 class SmartyTwig
 {
     const SMARTY_VERSION = '4.0.0-twig';
+    const SCOPE_LOCAL = 1;
+    const SCOPE_PARENT = 2;
+    const SCOPE_TPL_ROOT = 4;
+    const SCOPE_ROOT = 8;
+    const SCOPE_SMARTY = 16;
+    const SCOPE_GLOBAL = 32;
     const PLUGIN_FUNCTION = 'function';
     const PLUGIN_BLOCK = 'block';
     const PLUGIN_COMPILER = 'compiler';
     const PLUGIN_MODIFIER = 'modifier';
     const PLUGIN_MODIFIERCOMPILER = 'modifiercompiler';
+    const FILTER_PRE = 'pre';
+    const FILTER_POST = 'post';
+    const FILTER_OUTPUT = 'output';
+    const FILTER_VARIABLE = 'variable';
+    const DEBUG_OFF = 0;
+    const DEBUG_ON = 1;
+    const DEBUG_INDIVIDUAL = 2;
+    const CLEAR_EXPIRED = -1;
     const CACHING_OFF = 0;
     const CACHING_LIFETIME_CURRENT = 1;
     const CACHING_LIFETIME_SAVED = 2;
@@ -89,7 +103,8 @@ class SmartyTwig
     /** 'html' if the Smarty project was running with $escape_html = true */
     public static string|false $defaultAutoescape = false;
 
-    private static array $globals = [];
+    /** raw values, like $tpl_vars */
+    public static array $global_tpl_vars = [];
     private static ?self $last = null;
     private static ?self $running = null;
 
@@ -151,7 +166,7 @@ class SmartyTwig
 
     public function assignGlobal($var, $value = null, $nocache = false)
     {
-        self::$globals[$var] = $value;
+        self::$global_tpl_vars[$var] = $value;
 
         return $this;
     }
@@ -199,6 +214,16 @@ class SmartyTwig
         return $name === null ? $all : ($all[$name] ?? null);
     }
 
+    public function hasVariable($name): bool
+    {
+        return isset($this->allVars()[$name]);
+    }
+
+    public function getGlobal($name = null)
+    {
+        return $name === null ? self::$global_tpl_vars : (self::$global_tpl_vars[$name] ?? '');
+    }
+
     public function getVariable($name)
     {
         return new ArrayObject(['value' => $this->getTemplateVars($name)], ArrayObject::ARRAY_AS_PROPS);
@@ -211,7 +236,7 @@ class SmartyTwig
 
     private function allVars(): array
     {
-        $inherited = $this->parent instanceof self ? $this->parent->allVars() : self::$globals;
+        $inherited = $this->parent instanceof self ? $this->parent->allVars() : self::$global_tpl_vars;
 
         return $this->tpl_vars + $inherited;
     }
@@ -328,6 +353,13 @@ class SmartyTwig
         return $this->smarty->registered['object'][$name] ?? throw new SmartyTwigException("Object '$name' is not registered");
     }
 
+    public function unregisterObject($name)
+    {
+        unset($this->smarty->registered['object'][$name]);
+
+        return $this;
+    }
+
     public function registerClass($name, $class)
     {
         $this->smarty->registered['class'][$name] = $class;
@@ -338,12 +370,29 @@ class SmartyTwig
     public function registerFilter($type, $callback, $name = null)
     {
         if ($type === 'output') {
-            $this->smarty->registered['output'][$name ?? count($this->smarty->registered['output'] ?? [])] = $callback;
+            $this->smarty->registered['output'][$name ?? self::filterName($callback)] = $callback;
         } else {
             trigger_error("smarty2twig: '$type' filters have no Twig equivalent and are ignored", E_USER_WARNING);
         }
 
         return $this;
+    }
+
+    public function unregisterFilter($type, $name)
+    {
+        unset($this->smarty->registered[$type][is_string($name) ? $name : self::filterName($name)]);
+
+        return $this;
+    }
+
+    /** like in Smarty: a filter which is registered twice only runs once */
+    private static function filterName($callback): string
+    {
+        return match (true) {
+            is_array($callback) => (is_object($callback[0]) ? $callback[0]::class : $callback[0]) . "_$callback[1]",
+            is_string($callback) => $callback,
+            default => 'closure',
+        };
     }
 
     public function loadFilter($type, $name)
@@ -354,7 +403,12 @@ class SmartyTwig
         $fn = "smarty_{$type}filter_$name";
         self::loadPluginFile("{$type}filter.$name.php");
 
-        return $this->registerFilter($type, $fn, $name);
+        return $this->registerFilter($type, $fn);
+    }
+
+    public function unloadFilter($type, $name)
+    {
+        return $this->unregisterFilter($type, "smarty_{$type}filter_$name");
     }
 
     /** @internal finds the callback of a registered or file based Smarty plugin */
@@ -414,6 +468,16 @@ class SmartyTwig
         $vars = $this === $this->smarty && $global !== null ? $global->getArrayCopy() : array_replace($this->smarty->configVars, $this->configVars);
 
         return $name === null ? $vars : ($vars[$name] ?? '');
+    }
+
+    public function getConfigVariable($name)
+    {
+        return $this->getConfigVars($name);
+    }
+
+    public function hasConfigVariable($name): bool
+    {
+        return isset($this->getConfigVars()[$name]);
     }
 
     public function clearConfig($name = null)
@@ -497,9 +561,43 @@ class SmartyTwig
 
     public function getTemplateDir($index = null)
     {
-        $dirs = array_map(static fn ($d) => rtrim((string)$d, '/') . '/', (array)$this->template_dir);
+        $dirs = array_map(self::slash(...), (array)$this->template_dir);
 
         return $index === null ? $dirs : ($dirs[$index] ?? null);
+    }
+
+    public function prependTemplateDir($dir)
+    {
+        $this->template_dir = [$dir, ...array_values((array)$this->template_dir)];
+
+        return $this;
+    }
+
+    public function getConfigDir($index = null)
+    {
+        $dirs = array_map(self::slash(...), (array)$this->config_dir);
+
+        return $index === null ? $dirs : ($dirs[$index] ?? null);
+    }
+
+    public function getPluginsDir()
+    {
+        return array_map(self::slash(...), (array)$this->plugins_dir);
+    }
+
+    public function getCompileDir()
+    {
+        return self::slash($this->compile_dir);
+    }
+
+    public function getCacheDir()
+    {
+        return self::slash($this->cache_dir);
+    }
+
+    private static function slash($dir): string
+    {
+        return rtrim((string)$dir, '/') . '/';
     }
 
     public function addPluginsDir($dir)
@@ -521,13 +619,28 @@ class SmartyTwig
         return false; // Smarty's output cache is not emulated; Twig only caches compiled templates
     }
 
+    /** Smarty 3; unknown variables are never an error in Twig */
+    public static function muteExpectedErrors()
+    {
+    }
+
+    public static function unmuteExpectedErrors()
+    {
+    }
+
+    public function isMutingUndefinedOrNullWarnings(): bool
+    {
+        return true;
+    }
+
     /** snake_case (Smarty 2), get/set of settings, and everything that is a no-op with Twig */
     public function __call($name, $args)
     {
-        static $noop = ['clearcache', 'clearallcache', 'clearcompiledtemplate', 'muteexpectederrors', 'unmuteexpectederrors', 'enablesecurity',
-            'disablesecurity', 'testinstall', 'compilealltemplates', 'compileallconfig', 'loadplugin', 'setautoloadfilters', 'addautoloadfilters',
-            'registercacheresource', 'registerresource', 'registerdefaultpluginhandler', 'registerdefaulttemplatehandler', 'gettags', 'clearcachebyid',
-            '_checkplugins', 'triggererror', 'enablesecurity', 'unregisterfilter', 'unloadfilter', 'usesubdirs'];
+        static $noop = ['enablesecurity', 'disablesecurity', 'testinstall', 'loadplugin', 'setautoloadfilters', 'addautoloadfilters', 'adddefaultmodifiers',
+            'addliterals', 'registercacheresource', 'registerresource', 'registerdefaultpluginhandler', 'registerdefaulttemplatehandler',
+            'registerdefaultconfighandler', 'unregistercacheresource', 'unregisterresource', 'gettags', '_checkplugins', 'triggererror', 'usesubdirs',
+            'muteundefinedornullwarnings'];
+        static $counting = ['clearcache', 'clearallcache', 'clearcachebyid', 'clearcompiledtemplate', 'compilealltemplates', 'compileallconfig'];
 
         if (preg_match('~^(register|unregister)_(function|block|modifier|compiler_function)$~', $name, $m)) {
             return $this->{$m[1] . 'Plugin'}(str_replace('_function', '', $m[2]), ...array_slice($args, 0, 2));
@@ -538,6 +651,9 @@ class SmartyTwig
         }
         if (in_array(strtolower($camel), $noop, true)) {
             return $this;
+        }
+        if (in_array(strtolower($camel), $counting, true)) {
+            return 0; // the number of files
         }
         if ($camel !== $name && method_exists($this, $camel)) {
             if (str_ends_with($camel, 'ByRef')) { // __call() has no references, so assign_by_ref() is a by-value assign

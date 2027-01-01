@@ -151,6 +151,20 @@ file_put_contents("$tmp/exception-out/run.php", '<?php require ' . var_export(di
 $out = (string)shell_exec('php ' . escapeshellarg("$tmp/exception-out/run.php") . ' 2>&1');
 $check($code === 0 && $out === 'exception,after:inner', 'no config variables left after an exception', $out);
 
+// Smarty 3: static calls; default modifiers
+$d = $new('smarty3', [
+    'index.php' => "<?php\nSmarty::muteExpectedErrors();\n\$s = new Smarty();\n\$s->setTemplateDir(__DIR__ . '/templates')->setCompileDir(__DIR__ . '/c');\n\$s->addDefaultModifiers('escape');\n\$s->assign('a', '<b>');\n\$s->display('a.tpl');\n",
+    'templates/a.tpl' => '{$a}{$a nofilter}',
+]);
+[$code, $out] = $run($d, "$tmp/smarty3-out");
+file_put_contents("$tmp/smarty3-out/run.php", '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php'; require __DIR__ . '/index.php';");
+$out = (string)shell_exec('php ' . escapeshellarg("$tmp/smarty3-out/run.php") . ' 2>&1');
+$check($code === 0 && $out === '&lt;b&gt;<b>', 'Smarty::muteExpectedErrors(), addDefaultModifiers("escape") escapes', $out);
+$d = $new('smarty5', ['index.php' => "<?php\n\$smarty->setDefaultModifiers(['trim']);\nclass Foo extends \\Smarty\\Extension\\Base {}\n", 'templates/a.tpl' => '{$a}']);
+[$code, $out] = $run($d, "$tmp/smarty5-out");
+$report = file_get_contents("$tmp/smarty5-out/smarty2twig-report.md");
+$check($code === 1 && str_contains($report, '`index.php:2` default modifiers') && str_contains($report, '`index.php:3` extensions of Smarty 5'), 'default modifiers and extensions are reported', $report);
+
 exec('rm -rf ' . escapeshellarg($tmp));
 echo $fail ? "$fail checks failed\n" : "all checks passed\n";
 exit($fail ? 1 : 0);

@@ -10,7 +10,7 @@ $run = static function (string $cmd, ?int &$code = null): string {
     return implode("\n", $out);
 };
 $fail = 0;
-foreach (['legacy' => ['index.php', 'cart.php'], 'modern' => ['public/index.php']] as $demo => $pages) {
+foreach (['legacy' => ['index.php', 'cart.php', 'api.php'], 'modern' => ['public/index.php']] as $demo => $pages) {
     $old = "$tmp/$demo-smarty";
     $new = "$tmp/$demo-twig";
     mkdir($old, 0777, true);

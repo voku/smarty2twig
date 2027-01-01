@@ -78,6 +78,8 @@ can test the change, `verify.php` covers it, and the conversion can be repeated 
 | `$smarty.current_dir` & other `$smarty.*` | Assign the value in PHP. |
 | pre, post & variable filters (`registerFilter()`) | They have no effect anymore: apply the change to the templates. Output filters still work. |
 | compiler plugins (`compiler.foo.php`, `registerPlugin('compiler', ...)`) | They return PHP code for Smarty's compiled templates: write a function or block plugin instead. |
+| default modifiers, except of `escape` | Add them to the templates. `escape` turns on the autoescaping (`html`). |
+| extensions of Smarty 5 (`addExtension()`) | Register their plugins with `registerPlugin()`. |
 | own template resources (database) | Write the stored templates to files, convert them with `--no-php --templates=.`, store the result. Add a loader: `$smarty->getTwig()->setLoader(new ChainLoader([...]))`. |
 | `{eval}`, stored template snippets | Same: the content has to be Twig code from now on. |
 | security policy (`Smarty_Security`) | **Has no effect anymore.** Tell the user. If untrusted people edit templates, it needs Twig's sandbox. |
