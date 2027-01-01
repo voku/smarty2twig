@@ -151,6 +151,42 @@ file_put_contents("$tmp/exception-out/run.php", '<?php require ' . var_export(di
 $out = (string)shell_exec('php ' . escapeshellarg("$tmp/exception-out/run.php") . ' 2>&1');
 $check($code === 0 && $out === 'exception,after:inner', 'no config variables left after an exception', $out);
 
+// only in Smarty 5
+$d = $new('prepend', ['index.php' => "<?php\n\$s = new \\Smarty\\Smarty();\n\$s->setCompileDir(__DIR__ . '/c')->setTemplateDir(['/a', 'theme' => __DIR__ . '/templates', 7 => '/b'])->prependTemplateDir('/first');\n"
+    . "echo \$s->fetch('[theme]a.tpl'), str_replace(__DIR__, '', json_encode(\$s->getTemplateDir(), JSON_UNESCAPED_SLASHES));\n", 'templates/a.tpl' => 'theme']);
+[$code, $out] = $run($d, "$tmp/prepend-out");
+file_put_contents("$tmp/prepend-out/run.php", '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php'; require __DIR__ . '/index.php';");
+$out = (string)shell_exec('php ' . escapeshellarg("$tmp/prepend-out/run.php") . ' 2>&1');
+$check($out === 'theme{"0":"/first/","1":"/a/","theme":"/templates/","2":"/b/"}', 'prependTemplateDir() keeps the names', $out);
+
+// Smarty 3: static calls; default modifiers
+$d = $new('smarty3', [
+    'index.php' => "<?php\nSmarty::muteExpectedErrors();\n\$s = new Smarty();\n\$s->setTemplateDir(__DIR__ . '/templates')->setCompileDir(__DIR__ . '/c');\n\$s->addDefaultModifiers('escape');\n\$s->assign('a', '<b>');\n\$s->display('a.tpl');\n",
+    'templates/a.tpl' => '{$a}{$a nofilter}',
+]);
+[$code, $out] = $run($d, "$tmp/smarty3-out");
+file_put_contents("$tmp/smarty3-out/run.php", '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php'; require __DIR__ . '/index.php';");
+$out = (string)shell_exec('php ' . escapeshellarg("$tmp/smarty3-out/run.php") . ' 2>&1');
+$check($code === 0 && $out === '&lt;b&gt;<b>', 'Smarty::muteExpectedErrors(), addDefaultModifiers("escape") escapes', $out);
+$d = $new('smarty5', ['index.php' => "<?php\n\$smarty->setDefaultModifiers(['trim']);\nclass Foo extends \\Smarty\\Extension\\Base {}\n", 'b.php' => "<?php\nuse Smarty\\Extension\\{Foo, Base as B};\n", 'templates/a.tpl' => '{$a}']);
+[$code, $out] = $run($d, "$tmp/smarty5-out");
+$report = file_get_contents("$tmp/smarty5-out/smarty2twig-report.md");
+$check($code === 1 && str_contains($report, '`index.php:2` default modifiers are ignored, add them to the templates: trim') && str_contains($report, '`index.php:3` extensions of Smarty 5') && str_contains($report, '`b.php:2` extensions of Smarty 5'), 'default modifiers and extensions are reported', $report);
+foreach ([ // PHP => [autoescape, modifiers in the report]
+    '->addDefaultModifiers(["escape", "trim"])' => ['html', 'trim'],
+    '->addDefaultModifiers([])->assign("x", "escape")' => ['off', null],
+    "->default_modifiers = array('escape:\"html\"', '@strip_tags:1')" => ['html', 'strip_tags'],
+    '->default_modifiers[] = "escape"' => ['html', null],
+    '->default_modifiers = array()' => ['off', null],
+    '->setDefaultModifiers($modifiers)' => ['off', '$modifiers'],
+] as $php => [$autoescape, $others]) {
+    $d = $new('modifiers', ['index.php' => "<?php\n\$smarty = new Smarty();\n\$smarty$php;\n", 'templates/a.tpl' => '{$a}']);
+    $run($d, "$tmp/modifiers-out", '--force');
+    $report = file_get_contents("$tmp/modifiers-out/smarty2twig-report.md");
+    preg_match('~default modifiers.*: (.*)~', $report, $m);
+    $check(str_contains($report, "autoescape: `$autoescape`") && ($m[1] ?? null) === $others, "\$smarty$php", $report);
+}
+
 exec('rm -rf ' . escapeshellarg($tmp));
 echo $fail ? "$fail checks failed\n" : "all checks passed\n";
 exit($fail ? 1 : 0);
