@@ -266,6 +266,103 @@ $out = $bootstrap("$tmp/escape-out", $object . <<<'PHP'
     PHP);
 $check($out === str_repeat('+< -x -x -x | +< -x -x -x | +< -x -x +admin | ', 2), 'templates of the old directories are gone, also with a ChainLoader', $out);
 
+// clones and the objects of createTemplate() have their own settings: the same code with Smarty and with the converted templates
+$project = $new('clone', ['index.php' => "<?php\n\$smarty = new Smarty();\n", 'templates/a.tpl' => '{$x}', 'templates/b.tpl' => '{$x}', 'templates/c.tpl' => '{$x}', 'templates/foo.tpl' => '{foo}', 'templates/foo2.tpl' => '{foo}', 'templates/conf.tpl' => '{#k#}', 'templates/conf2.tpl' => '{#k#}',
+    'templates/page.tpl' => '{$x}[{nest}]{include file="b.tpl"}{$x}', 'templates/local.tpl' => '{config_load file="local.conf"}{nest}{#k#}', 'admin/a.tpl' => 'admin{$x}', 'admin/b.tpl' => 'B{$x}', 'configs/k.conf' => "k = K\n", 'configs2/k.conf' => "k = K2\n", 'configs/local.conf' => "k = L\n"]);
+[$code, $out] = $run($project, "$tmp/clone-out", '--templates=templates,admin');
+$check($code === 0, 'convert the project for the clones', $out);
+$clones = <<<'PHP'
+    error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
+    $n = 0;
+    $new = static function (bool $escape = false) use (&$n) {
+        $s = new Smarty();
+        $s->setTemplateDir(__DIR__ . '/templates')->setConfigDir(__DIR__ . '/configs')->setCompileDir(__DIR__ . '/c' . $n++)->assign('x', '<');
+        $s->escape_html = $escape;
+
+        return $s;
+    };
+    $foo = static fn ($s, string $html) => $s->registerPlugin('function', 'foo', static fn () => $html);
+    $nest = static function ($s, callable $f) { // the plugin runs while page.tpl is running
+        $s->registerPlugin('function', 'nest', static fn ($params, $template) => $f($template->smarty));
+
+        return $s->fetch('page.tpl');
+    };
+    $admin = static function ($s, bool $escape) {
+        $c = clone $s;
+        $c->setTemplateDir(__DIR__ . '/admin');
+        $c->escape_html = $escape;
+
+        return $c;
+    };
+    $try = static function (callable $f) {
+        try {
+            return $f();
+        } catch (Throwable) {
+            return 'exception';
+        }
+    };
+    foreach ([
+        'clone with $escape_html' => function () use ($new) { $s = $new(); $c = clone $s; $c->escape_html = true; return [$c->fetch('a.tpl'), $s->fetch('b.tpl'), $c->fetch('c.tpl')]; },
+        'clone after fetch()' => function () use ($new) { $s = $new(); $s->fetch('a.tpl'); $c = clone $s; $c->escape_html = true; return [$c->fetch('b.tpl'), $s->fetch('c.tpl')]; },
+        'the original escapes' => function () use ($new) { $s = $new(); $c = clone $s; $s->escape_html = true; return [$c->fetch('a.tpl'), $s->fetch('b.tpl')]; },
+        'clone with default modifier' => function () use ($new) { $s = $new(); $c = clone $s; $c->setDefaultModifiers(['escape']); return [$c->fetch('a.tpl'), $s->fetch('b.tpl')]; },
+        'clone of a clone' => function () use ($new, $admin) { $s = $new(); $c = $admin($s, true); $e = clone $c; $e->escape_html = false; return [$e->fetch('a.tpl'), $c->fetch('b.tpl'), $s->fetch('c.tpl')]; },
+        'clone with other directories' => function () use ($new, $admin) { $s = $new(); $c = $admin($s, false); return [$c->fetch('a.tpl'), $s->fetch('a.tpl'), $c->templateExists('c.tpl'), $s->templateExists('c.tpl')]; },
+        'plugins' => function () use ($new, $foo) { $s = $new(); $foo($s, 'S'); $c = clone $s; $c->unregisterPlugin('function', 'foo'); $foo($c, 'C'); return [$c->fetch('foo.tpl'), $s->fetch('foo2.tpl')]; },
+        'plugin of the clone' => function () use ($new, $foo, $try) { $s = $new(); $c = clone $s; $foo($c, 'C'); return [$c->fetch('foo.tpl'), $try(fn () => $s->fetch('foo2.tpl'))]; },
+        'output filter of the clone' => function () use ($new) { $s = $new(); $c = clone $s; $c->registerFilter('output', static fn ($html) => "$html!"); return [$c->fetch('a.tpl'), $s->fetch('b.tpl')]; },
+        'config' => function () use ($new) { $s = $new(); $s->configLoad('k.conf'); $c = clone $s; $c->clearConfig(); $c->setConfigDir(__DIR__ . '/configs2'); $r = $c->getConfigVars(); $c->configLoad('k.conf'); return [$r, $c->fetch('conf.tpl'), $s->fetch('conf2.tpl')]; },
+        'clone in a plugin' => function () use ($new, $nest, $admin) { return [$nest($new(), fn ($s) => $admin($s, true)->fetch('a.tpl')), $nest($new(true), fn ($s) => $admin($s, false)->fetch('a.tpl'))]; },
+        'clone in a plugin, exception' => function () use ($new, $nest, $admin, $try) { return [$nest($new(true), fn ($s) => $try(fn () => $admin($s, false)->fetch('nope.tpl')))]; },
+        'clone in a plugin, templateExists()' => function () use ($new, $nest, $admin) { return [$nest($new(true), fn ($s) => json_encode($admin($s, false)->templateExists('page.tpl')))]; },
+        'clone in a plugin, config' => function () use ($new) { $s = $new(); $s->configLoad('k.conf'); $s->registerPlugin('function', 'nest', static fn () => (clone $s)->fetch('conf.tpl')); return [$s->fetch('local.tpl'), $s->fetch('conf2.tpl')]; },
+        'createTemplate()' => function () use ($new) { $s = $new(); return [$s->createTemplate('a.tpl')->fetch(), $s->createTemplate('b.tpl', ['x' => 'y'])->fetch()]; },
+        'createTemplate(), $tpl->escape_html' => function () use ($new) { $s = $new(); $t = $s->createTemplate('a.tpl'); $t->escape_html = true; return [$t->fetch(), $s->fetch('b.tpl')]; },
+        'createTemplate(), $tpl->smarty->escape_html' => function () use ($new) { $s = $new(); $t = $s->createTemplate('a.tpl'); $t->smarty->escape_html = true; return [$t->fetch(), $s->fetch('b.tpl')]; },
+        'createTemplate(), $smarty->escape_html' => function () use ($new) { $s = $new(); $t = $s->createTemplate('a.tpl'); $s->escape_html = true; return [$t->fetch(), $s->fetch('b.tpl')]; },
+        'createTemplate(), plugin' => function () use ($new, $foo, $try) { $s = $new(); $t = $s->createTemplate('foo.tpl'); $foo($t, 'T'); return [$t->fetch(), $try(fn () => $s->fetch('foo2.tpl'))]; },
+        'createTemplate(), setTemplateDir()' => function () use ($new) { $s = $new(); $t = $s->createTemplate('page.tpl'); $t->registerPlugin('function', 'nest', static fn () => '')->setTemplateDir([__DIR__ . '/admin', __DIR__ . '/templates']); return [$t->fetch(), $s->fetch('a.tpl')]; },
+        'createTemplate(), config' => function () use ($new) { $s = $new(); $t = $s->createTemplate('conf.tpl'); $s->configLoad('k.conf'); return [$t->fetch(), $t->getConfigVars('k')]; },
+        'createTemplate() in a plugin' => function () use ($new, $nest) { return [$nest($new(), function ($s) { $t = $s->createTemplate('a.tpl'); $t->smarty->escape_html = true; return $t->fetch(); })]; },
+        'createData()' => function () use ($new) { $s = $new(true); $d = $s->createData(); $d->assign('x', '&'); return [$s->fetch('a.tpl', $d), $s->createTemplate('b.tpl', $d)->fetch(), $s->fetch('c.tpl', $s->createData($s))]; },
+    ] as $name => $f) {
+        echo $name, ': ', json_encode($f()), "\n";
+    }
+    PHP;
+file_put_contents("$project/run.php", '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ";\n$clones");
+$smarty = (string)shell_exec('php ' . escapeshellarg("$project/run.php") . ' 2>&1');
+$out = $bootstrap("$tmp/clone-out", $clones);
+$check(substr_count($smarty, "\n") === 23 && str_contains($smarty, "clone with \$escape_html: [\"&lt;\",\"<\",\"&lt;\"]\n"), 'clones: the code is running with Smarty', $smarty);
+foreach (explode("\n", trim($smarty)) as $line) {
+    $check(str_contains($out, "$line\n"), 'like Smarty: ' . strstr($line, ': [', true), "Smarty:\n$line\nTwig:\n$out");
+}
+$out = $bootstrap("$tmp/clone-out", <<<'PHP'
+    use Twig\{Extension\SandboxExtension, Sandbox\SecurityError, Sandbox\SecurityPolicy};
+
+    file_put_contents(__DIR__ . '/templates/evil.twig', '{{ x|upper }}');
+    foreach ([false, true] as SmartyTwig::$smarty5) {
+        $s = (new Smarty())->setTemplateDir(__DIR__ . '/templates')->setCompileDir(__DIR__ . '/c')->assign('x', '<');
+        $s->escape_html = true;
+        $s->registerPlugin('function', 'foo', static fn () => 'F');
+        $early = clone $s;
+        $twig = $s->getTwig();
+        $twig->addExtension(new SandboxExtension(new SecurityPolicy([], ['escape'], [], [], ['foo']), true));
+        $late = clone $s;
+        foreach ([$early, $late, $s->createTemplate('evil.tpl')] as $c) {
+            $c->escape_html = false;
+            try {
+                echo $c->fetch('evil.tpl');
+            } catch (SecurityError) {
+                echo 'blocked ';
+            }
+        }
+        echo $late->fetch('a.tpl'), ' ', $twig->render('a.twig', ['x' => '<']), ' '; // $twig has the settings of $s again
+        $s->registerFilter('output', static fn ($html) => "$html!");
+        echo $late->fetch('b.tpl'), ' ', $late->fetch('foo.tpl'), "\n";
+    }
+    PHP);
+$check($out === "blocked blocked blocked < &lt; < F\nblocked blocked blocked < &lt; <! F!\n", 'clones keep the sandbox; the output filters are the same ones in Smarty 5 only', $out);
+
 $filters = '$f = fn ($n) => fn ($html) => $html . $n; $s = $new(false); $s->registerFilter("output", $f(1)); $s->registerFilter("output", $f(2)); echo $s->fetch("b.tpl"); $s->unregisterFilter("output", $f(1)); echo " ", $s->fetch("b.tpl");';
 $out = $bootstrap("$tmp/escape-out", $object . $filters) . ' | ' . $bootstrap("$tmp/escape-out", "SmartyTwig::\$smarty5 = false;\n" . $object . $filters);
 $check($out === '<12 <12 | <2 <', 'closures as output filters: all of them run in Smarty 5, only the last one in Smarty 4', $out);
