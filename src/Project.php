@@ -8,6 +8,8 @@ final class Project
     public string $tplExt = '.tpl';
     /** off = same as Smarty's default, raw = add |raw for an autoescaping Twig, html = the project uses $escape_html */
     public string $autoescape = 'off';
+    /** @var array{string, int}|null file & line of the PHP code which turns on the escaping */
+    public ?array $escapedBy = null;
     public string $left = '{';
     public string $right = '}';
     public bool $autoLiteral = true;
@@ -113,6 +115,11 @@ final class Project
         foreach ($override as $k => $v) {
             $this->$k = $v;
         }
+        if ($this->escapedBy && $this->autoescape === 'raw') {
+            $this->report('error', ...$this->escapedBy, message: 'the project escapes its output: with --autoescape=raw it gets lost, convert without this option');
+        } elseif ($this->escapedBy && $this->autoescape === 'html') {
+            $this->report('info', ...$this->escapedBy, message: 'autoescape `html` because of this line: every Smarty object escapes now, unless it has $escape_html = false');
+        }
         isset($override['left']) || $this->findDelimiters();
         $this->findRoots();
         $this->scanTemplates();
@@ -208,8 +215,9 @@ final class Project
         if (preg_match('~auto_literal\s*=\s*false|setAutoLiteral\s*\(\s*false~i', $src)) {
             $this->autoLiteral = false;
         }
-        if ($this->autoescape === 'off' && preg_match('~escape_html\s*=\s*true|setEscapeHtml\s*\(\s*true~i', $src)) {
+        if (preg_match('~escape_html\s*=\s*true|setEscapeHtml\s*\(\s*true~i', $src, $m, PREG_OFFSET_CAPTURE)) {
             $this->autoescape = 'html';
+            $this->escapedBy ??= [$file, substr_count($src, "\n", 0, $m[0][1]) + 1];
         }
         $this->defaultModifiers($file, $src);
         $this->smarty5 = $this->smarty5 || preg_match('~\bSmarty\\\\Smarty\b~', $src);
@@ -234,12 +242,14 @@ final class Project
         preg_match_all("~(?:default_modifiers\\s*(?:\\[\\s*\\]\\s*)?=(?![=>])|(?:set|add)DefaultModifiers\\s*\\()$value~is", $src, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         foreach ($all as $m) {
             $names = preg_match_all("~$string~s", $m['value'][0], $strings) ? preg_replace('~^\W*(\w*).*~s', '$1', $strings[0]) : [];
-            if ($this->autoescape === 'off' && in_array('escape', $names, true)) {
+            $line = substr_count($src, "\n", 0, $m[0][1]) + 1;
+            if (in_array('escape', $names, true)) {
                 $this->autoescape = 'html';
+                $this->escapedBy ??= [$file, $line];
             }
             $others = $names ? array_diff($names, ['escape', '']) : array_filter([trim(preg_replace('~^\s*array\b|[\s\[\]()]+~i', '', $m['value'][0]))]);
             if ($others) {
-                $this->report('warn', $file, substr_count($src, "\n", 0, $m[0][1]) + 1, 'default modifiers are ignored, add them to the templates: ' . implode(', ', $others));
+                $this->report('warn', $file, $line, 'default modifiers are ignored, add them to the templates: ' . implode(', ', $others));
             }
         }
     }
@@ -920,6 +930,7 @@ final class Project
         $ext = var_export($this->ext, true);
         $tplExt = var_export($this->tplExt, true);
         $escape = $this->autoescape === 'off' ? 'false' : "'html'";
+        $smarty5 = $this->smarty5 ? 'true' : 'false';
 
         return <<<PHP
         <?php
@@ -945,6 +956,7 @@ final class Project
         SmartyTwig::\$twigExt = $ext;
         SmartyTwig::\$tplExt = $tplExt;
         SmartyTwig::\$defaultAutoescape = $escape;
+        SmartyTwig::\$smarty5 = $smarty5;
         SmartyTwig::\$defaultPluginDirs = [$dirs
         ];
 

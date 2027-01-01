@@ -377,7 +377,7 @@ $setup = static function (Smarty|SmartyTwig $s) use ($plugins, $p, $json, $short
             return smarty_modifier_escape($v, $type);
         });
     }
-    ($p->autoescape === 'html' || ($p->autoescape === 'raw' && $s instanceof SmartyTwig)) && $s->setEscapeHtml(true);
+    ($p->autoescape === 'html' || ($p->autoescape === 'raw' && ($p->escapedBy || $s instanceof SmartyTwig))) && $s->setEscapeHtml(true);
 };
 
 // ---- run
@@ -552,5 +552,8 @@ echo "\n\nTemplates: ", count($templates['same']), ' same output, ', count($temp
     "Renderings: $stat[same] same, $stat[whitespace] whitespace, $stat[different] different, $stat[skipped] skipped\n";
 foreach ($templates['different'] as $file) {
     echo "  different: $file\n";
+}
+if ($p->autoescape === 'html') {
+    echo 'Autoescaping: assumed to be on for both sides', $p->escapedBy ? ' (' . implode(':', $p->escapedBy) . ')' : '', ". The PHP code of the project isn't executed here, so check the escaping with real pages.\n";
 }
 exit($templates['different'] || !($templates['same'] || $templates['whitespace']) ? 1 : 0);

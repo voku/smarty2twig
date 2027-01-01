@@ -187,6 +187,72 @@ foreach ([ // PHP => [autoescape, modifiers in the report]
     $check(str_contains($report, "autoescape: `$autoescape`") && ($m[1] ?? null) === $others, "\$smarty$php", $report);
 }
 
+// escaping & sandbox: nothing gets lost
+$bootstrap = static function (string $dir, string $php): string {
+    file_put_contents("$dir/run.php", '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . "; require __DIR__ . '/smarty-twig/bootstrap.php';\n$php");
+
+    return (string)shell_exec('php ' . escapeshellarg("$dir/run.php") . ' 2>&1');
+};
+$d = $new('escape', ['index.php' => "<?php\n\$s = new \\Smarty\\Smarty();\n\n\$s->setEscapeHtml(true);\n", 'templates/a.tpl' => '{$x}{$x|escape}{$x nofilter}', 'templates/b.tpl' => '{$x}', 'admin/c.tpl' => 'admin']);
+[$code] = $run($d, "$tmp/escape-out", '--templates=templates,admin');
+$report = file_get_contents("$tmp/escape-out/smarty2twig-report.md");
+$check($code === 0 && str_contains($report, 'autoescape: `html`') && str_contains($report, '`index.php:4` autoescape `html` because of this line'), 'the report says why the output is escaped', $report);
+[$code] = $run($d, "$tmp/escape-raw", '--templates=templates,admin', '--autoescape=raw', '--no-php');
+$report = file_get_contents("$tmp/escape-raw/smarty2twig-report.md");
+$check($code === 1 && str_contains($report, '`index.php:4` the project escapes its output'), '--autoescape=raw is wrong if the project escapes', $report);
+
+$object = '$new = static function (?bool $escape) { $s = new Smarty(); $s->escape_html = $escape; return $s->setTemplateDir(__DIR__ . "/templates")->setCompileDir(__DIR__ . "/c")->assign("x", "<"); };' . "\n";
+foreach (['true, false', 'false, true'] as $order) { // new process, same compiled templates
+    $out = $bootstrap("$tmp/escape-out", $object . "foreach ([$order, $order] as \$e) { echo \$new(\$e)->fetch('b.tpl'), ' '; }");
+    $check($out === strtr("$order $order ", ['true' => '&lt;', 'false' => '<', ',' => '']), "two objects with the same templates, \$escape_html = $order", $out);
+}
+$out = $bootstrap("$tmp/escape-out", $object . '$s = $new(false); echo $s->fetch("a.tpl"); $s->addDefaultModifiers("escape"); echo " ", $s->fetch("a.tpl"); $s->default_modifiers = []; echo " ", $s->fetch("a.tpl");
+    $s->default_modifiers = ["trim", "escape:\'html\'"]; echo " ", $s->fetch("a.tpl"); echo " ", $new(null)->setDefaultModifiers(["trim"])->fetch("b.tpl");');
+$check($out === '<&lt;< &lt;&lt;< <&lt;< &lt;&lt;< &lt;', 'default modifier "escape" and $escape_html = false', $out);
+
+$out = $bootstrap("$tmp/escape-out", $object . <<<'PHP'
+    use Twig\{Environment, Extension\SandboxExtension, Loader\ArrayLoader, Loader\ChainLoader, Sandbox\SecurityPolicy};
+
+    foreach ([
+        'addTemplateDir' => fn ($s) => $s->addTemplateDir(__DIR__ . '/admin'),
+        'prependTemplateDir' => fn ($s) => $s->prependTemplateDir(__DIR__ . '/admin'),
+        'setTemplateDir' => fn ($s) => $s->setTemplateDir([__DIR__ . '/templates', __DIR__ . '/admin']),
+        'setCompileDir' => fn ($s) => $s->setCompileDir(__DIR__ . '/c2')->addTemplateDir(__DIR__ . '/admin'),
+        'setEscapeHtml' => fn ($s) => $s->setEscapeHtml(true)->addTemplateDir(__DIR__ . '/admin'),
+    ] as $name => $change) {
+        $s = $new(false);
+        $twig = $s->getTwig();
+        $twig->getLoader()->addPath(__DIR__ . '/smarty-twig', 'mine');
+        $twig->setLoader(new ChainLoader([$twig->getLoader(), new ArrayLoader(['db' => 'db{{ x }}', 'evil' => '{{ x|upper }}'])]));
+        $twig->addExtension(new SandboxExtension(new SecurityPolicy([], ['escape']), true));
+        $s->fetch('b.tpl');
+        $change($s);
+        $r = [$s->getTwig() === $twig ? 'same object' : 'new object', $s->fetch('c.tpl'), $s->fetch('db'), $s->templateExists('@mine/bootstrap.php') ? 'path' : 'no path'];
+        try {
+            $r[] = $s->fetch('evil');
+        } catch (Throwable $e) {
+            $r[] = basename(strtr($e::class, '\\', '/'));
+        }
+        $s->setTemplateDir(__DIR__ . '/admin');
+        $r[] = $s->templateExists('b.tpl') ? 'old directory' : 'gone';
+        echo "$name: ", implode(', ', $r), "\n";
+    }
+    PHP);
+foreach (['addTemplateDir', 'prependTemplateDir', 'setTemplateDir', 'setCompileDir', 'setEscapeHtml'] as $name) {
+    $x = $name === 'setEscapeHtml' ? '&lt;' : '<';
+    $check(str_contains($out, "$name: same object, admin, db$x, path, SecurityNotAllowedFilterError, gone\n"), "$name() keeps the sandbox and the loaders of the application", $out);
+}
+
+$filters = '$f = fn ($n) => fn ($html) => $html . $n; $s = $new(false); $s->registerFilter("output", $f(1)); $s->registerFilter("output", $f(2)); echo $s->fetch("b.tpl"); $s->unregisterFilter("output", $f(1)); echo " ", $s->fetch("b.tpl");';
+$out = $bootstrap("$tmp/escape-out", $object . $filters) . ' | ' . $bootstrap("$tmp/escape-out", "SmartyTwig::\$smarty5 = false;\n" . $object . $filters);
+$check($out === '<12 <12 | <2 <', 'closures as output filters: all of them run in Smarty 5, only the last one in Smarty 4', $out);
+
+foreach (['html' => [0, 'Autoescaping: assumed to be on for both sides (index.php:4)'], 'raw' => [1, 'different: templates/b.tpl']] as $mode => [$expected, $text]) {
+    $lines = [];
+    exec('php ' . escapeshellarg(dirname(__DIR__) . '/verify.php') . ' ' . escapeshellarg($d) . " templates/b --seeds=5 --autoescape=$mode 2>&1", $lines, $code);
+    $check($code === $expected && str_contains(implode("\n", $lines), $text), "verify.php --autoescape=$mode, the project escapes", implode("\n", $lines));
+}
+
 exec('rm -rf ' . escapeshellarg($tmp));
 echo $fail ? "$fail checks failed\n" : "all checks passed\n";
 exit($fail ? 1 : 0);
