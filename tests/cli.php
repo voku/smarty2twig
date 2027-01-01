@@ -247,7 +247,8 @@ $out = $bootstrap("$tmp/escape-out", $object . <<<'PHP'
     foreach ([false, true] as $chain) {
         foreach ([[], [__DIR__ . '/nope'], [__DIR__ . '/admin']] as $dirs) {
             $s = $new(false);
-            $chain && $s->getTwig()->setLoader(new Twig\Loader\ChainLoader([new Twig\Loader\ChainLoader([$s->getTwig()->getLoader()]), new Twig\Loader\ArrayLoader()]));
+            $loaders = [$s->getTwig()->getLoader(), new Twig\Loader\ArrayLoader()];
+            $chain && $s->getTwig()->setLoader(new Twig\Loader\ChainLoader([new Twig\Loader\ChainLoader($loaders)]));
             foreach ([0, 1] as $pass) {
                 foreach (['b.tpl', 'c.tpl'] as $name) {
                     try {
@@ -258,7 +259,8 @@ $out = $bootstrap("$tmp/escape-out", $object . <<<'PHP'
                 }
                 $s->setTemplateDir($dirs);
             }
-            echo '| ';
+            $s->setTemplateDir(__DIR__);
+            echo $chain && $s->getTwig()->getLoader()->getLoaders()[0]->getLoaders() !== $loaders ? 'other loaders ' : '', '| ';
         }
     }
     PHP);

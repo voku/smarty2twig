@@ -726,11 +726,18 @@ class SmartyTwig
         return $this->twig;
     }
 
-    /** ChainLoader::exists() remembers its results, and addLoader() is the only public method which clears them */
+    /** ChainLoader::exists() remembers its results */
     private static function forgetTemplates(Twig\Loader\LoaderInterface $loader): void
     {
-        if ($loader instanceof Twig\Loader\ChainLoader) {
-            array_map(self::forgetTemplates(...), $loader->getLoaders());
+        if (!$loader instanceof Twig\Loader\ChainLoader) {
+            return;
+        }
+        array_map(self::forgetTemplates(...), $loader->getLoaders());
+        if (property_exists($loader, 'hasSourceCache')) {
+            (function () {
+                $this->hasSourceCache = [];
+            })->call($loader);
+        } else { // the only public method which does it, but the chain gets longer every time
             $loader->addLoader(new Twig\Loader\ArrayLoader());
         }
     }
