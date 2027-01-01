@@ -79,10 +79,11 @@ can test the change, `verify.php` covers it, and the conversion can be repeated 
 | pre, post & variable filters (`registerFilter()`) | They have no effect anymore: apply the change to the templates. Output filters still work. |
 | compiler plugins (`compiler.foo.php`, `registerPlugin('compiler', ...)`) | They return PHP code for Smarty's compiled templates: write a function or block plugin instead. |
 | default modifiers, except of `escape` | Add them to the templates. `escape` turns on the autoescaping (`html`). |
+| "the project escapes its output" | `--autoescape=raw` would add `\|raw` to values which are escaped now. Convert without it, or with `--autoescape=html` if `--no-php` is used. |
 | extensions of Smarty 5 (`addExtension()`) | Register their plugins with `registerPlugin()`. |
 | own template resources (database) | Write the stored templates to files, convert them with `--no-php --templates=.`, store the result. Add a loader: `$smarty->getTwig()->setLoader(new ChainLoader([...]))`. |
 | `{eval}`, stored template snippets | Same: the content has to be Twig code from now on. |
-| security policy (`Smarty_Security`) | **Has no effect anymore.** Tell the user. If untrusted people edit templates, it needs Twig's sandbox. |
+| security policy (`Smarty_Security`) | **Has no effect anymore.** Tell the user. If untrusted people edit templates, it needs Twig's sandbox: `$smarty->getTwig()->addExtension(new SandboxExtension($policy, true))`, for every Smarty object and before the first template. |
 | `date_format` with month or day names (only reported if the project calls `setlocale()`) | Always English now. Use `format_datetime` of `twig/intl-extra` or format the date in PHP. |
 | output cache | Every request renders the template. Only matters for slow pages. |
 

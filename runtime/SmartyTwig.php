@@ -102,6 +102,8 @@ class SmartyTwig
     public static string $tplExt = '.tpl';
     /** 'html' if the Smarty project was running with $escape_html = true */
     public static string|false $defaultAutoescape = false;
+    /** the project was running with Smarty 5 */
+    public static bool $smarty5 = false;
 
     /** raw values, like $tpl_vars */
     public static array $global_tpl_vars = [];
@@ -115,6 +117,8 @@ class SmartyTwig
     public $cache_dir = './cache';
     public $plugins_dir = [];
     public $escape_html = null;
+    /** only "escape" has an effect: it turns on the autoescaping */
+    public $default_modifiers = [];
     public $debugging = false;
     public $caching = 0;
     public $cache_lifetime = 3600;
@@ -136,7 +140,9 @@ class SmartyTwig
     /** while a template is running: the config variables without the ones which are local in a template */
     private ?ArrayObject $globalConfig = null;
     private ?Environment $twig = null;
-    private string $twigKey = '';
+    private ?SmartyTwigLoader $loader = null;
+    /** @var array{array, mixed, string|false} the settings $twig is using */
+    private array $twigSettings = [];
 
     public function __construct()
     {
@@ -377,7 +383,12 @@ class SmartyTwig
     public function registerFilter($type, $callback, $name = null)
     {
         if ($type === 'output') {
-            $this->smarty->registered['output'][$name ?? self::filterName($callback)] = $callback;
+            $name ??= self::filterName($callback);
+            if ($name === null) {
+                $this->smarty->registered['output'][] = $callback;
+            } else {
+                $this->smarty->registered['output'][$name] = $callback;
+            }
         } else {
             trigger_error("smarty2twig: '$type' filters have no Twig equivalent and are ignored", E_USER_WARNING);
         }
@@ -387,18 +398,18 @@ class SmartyTwig
 
     public function unregisterFilter($type, $name)
     {
-        unset($this->smarty->registered[$type][is_string($name) ? $name : self::filterName($name)]);
+        unset($this->smarty->registered[$type][is_string($name) ? $name : self::filterName($name) ?? '']);
 
         return $this;
     }
 
-    /** like in Smarty: a filter which is registered twice only runs once */
-    private static function filterName($callback): string
+    /** like in Smarty: a filter which is registered twice only runs once; closures replace each other in Smarty 4, in Smarty 5 they have no name */
+    private static function filterName($callback): ?string
     {
         return match (true) {
             is_array($callback) => (is_object($callback[0]) ? $callback[0]::class : $callback[0]) . "_$callback[1]",
             is_string($callback) => $callback,
-            default => 'closure',
+            default => self::$smarty5 ? null : 'closure',
         };
     }
 
@@ -646,7 +657,7 @@ class SmartyTwig
     /** snake_case (Smarty 2), get/set of settings, and everything that is a no-op with Twig */
     public function __call($name, $args)
     {
-        static $noop = ['enablesecurity', 'disablesecurity', 'testinstall', 'loadplugin', 'setautoloadfilters', 'addautoloadfilters', 'adddefaultmodifiers',
+        static $noop = ['enablesecurity', 'disablesecurity', 'testinstall', 'loadplugin', 'setautoloadfilters', 'addautoloadfilters',
             'addliterals', 'registercacheresource', 'registerresource', 'registerdefaultpluginhandler', 'registerdefaulttemplatehandler',
             'registerdefaultconfighandler', 'unregistercacheresource', 'unregisterresource', 'gettags', '_checkplugins', 'triggererror', 'usesubdirs',
             'muteundefinedornullwarnings'];
@@ -693,19 +704,53 @@ class SmartyTwig
         if ($s !== $this) {
             return $s->getTwig();
         }
-        $autoescape = $this->escape_html === null ? self::$defaultAutoescape : ($this->escape_html ? 'html' : false);
-        $key = json_encode([$this->template_dir, $this->compile_dir, $autoescape]); // legacy code changes the public properties at any time
-        if ($this->twig === null || $key !== $this->twigKey) {
-            is_string($this->compile_dir) && !is_dir($this->compile_dir) && @mkdir($this->compile_dir, 0777, true); // like Smarty
-            $cache = is_string($this->compile_dir) && is_dir($this->compile_dir) && is_writable($this->compile_dir) ? rtrim($this->compile_dir, '/') . '/twig' : false;
-            $this->twig = new Environment(new SmartyTwigLoader((array)$this->template_dir), [
-                'cache' => $cache, 'auto_reload' => true, 'autoescape' => $autoescape, 'strict_variables' => false,
-            ]);
-            $this->twigKey = $key;
-            self::install($this->twig, [], true);
+        $settings = [(array)$this->template_dir, $this->compile_dir, $this->autoescape()];
+        if ($settings === $this->twigSettings) { // legacy code changes the public properties at any time
+            return $this->twig;
         }
+        [$dirs, $compileDir, $autoescape] = $settings;
+        if ($this->twig === null) {
+            $this->loader = new SmartyTwigLoader($dirs);
+            $this->twig = new SmartyTwigEnvironment($this->loader, ['cache' => self::cacheDir($compileDir), 'auto_reload' => true, 'autoescape' => $autoescape, 'strict_variables' => false]);
+            self::install($this->twig, [], true);
+        } else { // always the same object: the application may have added a sandbox, a loader, ...
+            $dirs === $this->twigSettings[0] || $this->loader->setDirs($dirs);
+            $compileDir === $this->twigSettings[1] || $this->twig->setCache(self::cacheDir($compileDir));
+            $autoescape === $this->twigSettings[2] || $this->twig->getExtension(Twig\Extension\EscaperExtension::class)->setDefaultStrategy($autoescape);
+        }
+        $this->twigSettings = $settings;
 
         return $this->twig;
+    }
+
+    private static function cacheDir($compileDir): string|false
+    {
+        is_string($compileDir) && !is_dir($compileDir) && @mkdir($compileDir, 0777, true); // like Smarty
+
+        return is_string($compileDir) && is_dir($compileDir) && is_writable($compileDir) ? rtrim($compileDir, '/') . '/twig' : false;
+    }
+
+    private function autoescape(): string|false
+    {
+        if (preg_grep('~^\W*escape\b~', array_filter((array)$this->default_modifiers, is_string(...)))) {
+            return 'html'; // also with $escape_html = false
+        }
+
+        return $this->escape_html === null ? self::$defaultAutoescape : ($this->escape_html ? 'html' : false);
+    }
+
+    public function setDefaultModifiers($modifiers)
+    {
+        $this->default_modifiers = (array)$modifiers;
+
+        return $this;
+    }
+
+    public function addDefaultModifiers($modifiers)
+    {
+        $this->default_modifiers = array_merge((array)$this->default_modifiers, (array)$modifiers);
+
+        return $this;
     }
 
     /** Adds everything the converted templates need to an existing Twig environment. */
@@ -760,17 +805,47 @@ class SmartyTwig
     }
 }
 
+/** Older versions of Twig compile a template only once, even if it's used with and without autoescaping: whoever came first decided about it. */
+class SmartyTwigEnvironment extends Environment
+{
+    public function getTemplateClass(string $name, ?int $index = null): string
+    {
+        $strategy = $this->getExtension(Twig\Extension\EscaperExtension::class)->getDefaultStrategy($name);
+
+        return parent::getTemplateClass($name) . ($strategy === false ? '' : '_' . preg_replace('~\W~', '_', $strategy)) . ($index === null ? '' : "___$index");
+    }
+}
+
 /** Accepts the old names, too: "foo.tpl", "file:foo.tpl", "[key]foo.tpl" and absolute paths. */
 class SmartyTwigLoader extends Twig\Loader\FilesystemLoader
 {
+    /** @var list<string> */
+    private array $dirs = [];
+
     public function __construct(array $dirs)
     {
         parent::__construct();
+        $this->setDirs($dirs);
+    }
+
+    /** replaces the template directories, but not what the application has added with addPath() */
+    public function setDirs(array $dirs): void
+    {
+        $added = [];
+        foreach ($this->getNamespaces() as $namespace) {
+            $added[$namespace] = array_diff($this->getPaths($namespace), $this->dirs);
+        }
+        $this->paths = $this->cache = $this->errorCache = $this->dirs = [];
+        $this->setPaths([]);
         foreach ($dirs as $key => $dir) {
             if (is_dir((string)$dir)) {
                 $this->addPath((string)$dir);
                 $this->addPath((string)$dir, (string)$key === (string)(int)$key ? "dir$key" : (string)$key);
+                $this->dirs[] = rtrim((string)$dir, '/\\');
             }
+        }
+        foreach ($added as $namespace => $paths) {
+            array_map(fn ($path) => $this->addPath($path, $namespace), $paths);
         }
     }
 
