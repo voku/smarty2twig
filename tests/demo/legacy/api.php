@@ -50,7 +50,10 @@ foreach (array('getCompileDir', 'getCacheDir', 'getConfigDir', 'getTemplateDir')
 }
 $show('getConfigDir(0)', $smarty->getConfigDir(0));
 $smarty->assignGlobal('g', array('x' => 1));
-$show('getGlobal', array($smarty->getGlobal('g'), $smarty->getGlobal('nope')));
+$smarty->assignGlobal('empty', null);
+$show('getGlobal', array($smarty->getGlobal('g'), $smarty->getGlobal('nope'), $smarty->getGlobal('empty')));
+$smarty->configLoad('shop.conf');
+$show('getConfigVariable', array(@$smarty->getConfigVariable('nope'), @$smarty->getConfigVariable(), $smarty->getConfigVariable(key($smarty->getConfigVars()))));
 $smarty->registerObject('o', new ApiFilter());
 $smarty->unregisterObject('o');
 try {

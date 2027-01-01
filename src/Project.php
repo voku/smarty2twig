@@ -38,14 +38,12 @@ final class Project
             'own template resources (database, ...) are not supported: convert the stored templates and use a Twig loader'],
         ['error', '~->\s*(?:fetch|display|createTemplate)\s*\(\s*[\'"](?:string|eval):~i',
             'inline Smarty template (string:/eval:), move it into a template file'],
-        ['error', '~\bSmarty\\\\Extension\\\\(?:Base|ExtensionInterface)\b~', 'extensions of Smarty 5 are not supported, register their plugins with registerPlugin()'],
+        ['error', '~\bSmarty\\\\(?:\{[^}]*\b)?Extension\\\\(?:\{[^}]*\b)?(?:Base|ExtensionInterface)\b~', 'extensions of Smarty 5 are not supported, register their plugins with registerPlugin()'],
         ['warn', '~register_?Filter\s*\(\s*(?:[\'"](?:pre|post|variable)[\'"]|[\w\\\\]*::FILTER_(?:PRE|POST|VARIABLE))|register_(?:pre|post)filter\s*\(|(?:load_?Filter|addAutoloadFilters)\s*\(\s*[\'"](?:pre|post|variable)~i',
             'pre, post & variable filters are ignored (they work with Smarty source code), change the templates instead'],
         ['info', '~->\s*caching\s*=\s*(?!false|0\b)|->\s*setCaching\s*\(\s*(?!false|0\b|\w+::CACHING_OFF)~i',
             'the output cache of Smarty is not emulated, every request renders the template'],
         ['warn', '~register_?Default(?:Template|Plugin|Config)Handler\s*\(~i', 'default handlers are ignored'],
-        ['warn', '~(?:default_modifiers\s*=(?!\s*(?:\[\s*\]|array\s*\(\s*\)))|(?:set|add)DefaultModifiers\s*\()(?![^;]*\bescape\b)~i',
-            'default modifiers are ignored, add them to the templates'],
     ];
     /** @var array<string, string> left => right, from the PHP code */
     private array $phpDelimiters = [];
@@ -210,9 +208,10 @@ final class Project
         if (preg_match('~auto_literal\s*=\s*false|setAutoLiteral\s*\(\s*false~i', $src)) {
             $this->autoLiteral = false;
         }
-        if ($this->autoescape === 'off' && preg_match('~escape_html\s*=\s*true|setEscapeHtml\s*\(\s*true|default_modifiers\s*=[^;]*escape|(?:set|add)DefaultModifiers\s*\([^;]*escape~i', $src)) {
+        if ($this->autoescape === 'off' && preg_match('~escape_html\s*=\s*true|setEscapeHtml\s*\(\s*true~i', $src)) {
             $this->autoescape = 'html';
         }
+        $this->defaultModifiers($file, $src);
         $this->smarty5 = $this->smarty5 || preg_match('~\bSmarty\\\\Smarty\b~', $src);
         if (preg_match_all('~(?:registerClass|register_class)\s*\(\s*[\'"](\w+)[\'"]~', $src, $m)) {
             $this->registeredClasses += array_fill_keys($m[1], true);
@@ -225,6 +224,24 @@ final class Project
             }
         }
         $this->usesLocale = $this->usesLocale || str_contains($src, 'setlocale(');
+    }
+
+    /** $smarty->default_modifiers = ['escape:"html"'], ->addDefaultModifiers('escape'): "escape" is the autoescaping, there is nothing like the others */
+    private function defaultModifiers(string $file, string $src): void
+    {
+        $string = '\'(?:[^\'\\\\]|\\\\.)*+\'|"(?:[^"\\\\]|\\\\.)*+"';
+        $value = "(?<value>(?:$string|\\[(?&value)\\]|\\((?&value)\\)|[^'\"\\[\\]();])*+)";
+        preg_match_all("~(?:default_modifiers\\s*(?:\\[\\s*\\]\\s*)?=(?![=>])|(?:set|add)DefaultModifiers\\s*\\()$value~is", $src, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        foreach ($all as $m) {
+            $names = preg_match_all("~$string~s", $m['value'][0], $strings) ? preg_replace('~^\W*(\w*).*~s', '$1', $strings[0]) : [];
+            if ($this->autoescape === 'off' && in_array('escape', $names, true)) {
+                $this->autoescape = 'html';
+            }
+            $others = $names ? array_diff($names, ['escape', '']) : array_filter([trim(preg_replace('~^\s*array\b|[\s\[\]()]+~i', '', $m['value'][0]))]);
+            if ($others) {
+                $this->report('warn', $file, substr_count($src, "\n", 0, $m[0][1]) + 1, 'default modifiers are ignored, add them to the templates: ' . implode(', ', $others));
+            }
+        }
     }
 
     /** Template directories are guessed from the {include}s, unless they are given. */

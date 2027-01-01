@@ -8,3 +8,4 @@ logic: {if isset($smarty.get.page)}set{/if} {if empty($smarty.get.page)}empty{/i
 {foreach ['get' => $smarty.get, 'post' => $smarty.post] as $name => $values}{foreach $values as $k => $v}{if is_array($v)}{continue}{/if}{$name}.{$k}={$v|escape};{/foreach}{/foreach}
 
 {include file="parts/footer.tpl" shop="{$smarty.get.foo|upper|escape}"}
+<form action="{$SCRIPT_NAME|regex_replace:"~.*/~":""}">{if isset($SCRIPT_NAME)}set{/if}</form>

@@ -142,6 +142,9 @@ class SmartyTwig
     {
         $this->smarty = $this;
         self::$last = $this;
+        if (isset($_SERVER['SCRIPT_NAME'])) {
+            self::$global_tpl_vars['SCRIPT_NAME'] = $_SERVER['SCRIPT_NAME']; // {$SCRIPT_NAME} always exists
+        }
     }
 
     // ---- variables
@@ -221,7 +224,11 @@ class SmartyTwig
 
     public function getGlobal($name = null)
     {
-        return $name === null ? self::$global_tpl_vars : (self::$global_tpl_vars[$name] ?? '');
+        return match (true) {
+            $name === null => self::$global_tpl_vars,
+            array_key_exists($name, self::$global_tpl_vars) => self::$global_tpl_vars[$name],
+            default => '',
+        };
     }
 
     public function getVariable($name)
@@ -470,9 +477,10 @@ class SmartyTwig
         return $name === null ? $vars : ($vars[$name] ?? '');
     }
 
-    public function getConfigVariable($name)
+    /** like getConfigVars($name), but null if it doesn't exist */
+    public function getConfigVariable($name = null)
     {
-        return $this->getConfigVars($name);
+        return $this->getConfigVars()[$name ?? ''] ?? null;
     }
 
     public function hasConfigVariable($name): bool
@@ -568,7 +576,9 @@ class SmartyTwig
 
     public function prependTemplateDir($dir)
     {
-        $this->template_dir = [$dir, ...array_values((array)$this->template_dir)];
+        $dirs = (array)$this->template_dir;
+        array_unshift($dirs, $dir); // keeps the keys of 'theme' => 'foo/'
+        $this->template_dir = $dirs;
 
         return $this;
     }
