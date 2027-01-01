@@ -316,6 +316,8 @@ $clones = <<<'PHP'
         'clone in a plugin, exception' => function () use ($new, $nest, $admin, $try) { return [$nest($new(true), fn ($s) => $try(fn () => $admin($s, false)->fetch('nope.tpl')))]; },
         'clone in a plugin, templateExists()' => function () use ($new, $nest, $admin) { return [$nest($new(true), fn ($s) => json_encode($admin($s, false)->templateExists('page.tpl')))]; },
         'clone in a plugin, config' => function () use ($new) { $s = $new(); $s->configLoad('k.conf'); $s->registerPlugin('function', 'nest', static fn () => (clone $s)->fetch('conf.tpl')); return [$s->fetch('local.tpl'), $s->fetch('conf2.tpl')]; },
+        'a plugin changes $escape_html' => function () use ($new, $nest) { return [$nest($new(), function ($s) { $s->escape_html = true; })]; },
+        'a plugin changes the directories' => function () use ($new, $nest) { return [$nest($new(), function ($s) { $s->setTemplateDir(__DIR__ . '/admin'); })]; },
         'createTemplate()' => function () use ($new) { $s = $new(); return [$s->createTemplate('a.tpl')->fetch(), $s->createTemplate('b.tpl', ['x' => 'y'])->fetch()]; },
         'createTemplate(), $tpl->escape_html' => function () use ($new) { $s = $new(); $t = $s->createTemplate('a.tpl'); $t->escape_html = true; return [$t->fetch(), $s->fetch('b.tpl')]; },
         'createTemplate(), $tpl->smarty->escape_html' => function () use ($new) { $s = $new(); $t = $s->createTemplate('a.tpl'); $t->smarty->escape_html = true; return [$t->fetch(), $s->fetch('b.tpl')]; },
@@ -332,7 +334,7 @@ $clones = <<<'PHP'
 file_put_contents("$project/run.php", '<?php require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ";\n$clones");
 $smarty = (string)shell_exec('php ' . escapeshellarg("$project/run.php") . ' 2>&1');
 $out = $bootstrap("$tmp/clone-out", $clones);
-$check(substr_count($smarty, "\n") === 23 && str_contains($smarty, "clone with \$escape_html: [\"&lt;\",\"<\",\"&lt;\"]\n"), 'clones: the code is running with Smarty', $smarty);
+$check(substr_count($smarty, "\n") === 25 && str_contains($smarty, "clone with \$escape_html: [\"&lt;\",\"<\",\"&lt;\"]\n"), 'clones: the code is running with Smarty', $smarty);
 foreach (explode("\n", trim($smarty)) as $line) {
     $check(str_contains($out, "$line\n"), 'like Smarty: ' . strstr($line, ': [', true), "Smarty:\n$line\nTwig:\n$out");
 }
@@ -362,6 +364,29 @@ $out = $bootstrap("$tmp/clone-out", <<<'PHP'
     }
     PHP);
 $check($out === "blocked blocked blocked < &lt; < F\nblocked blocked blocked < &lt; <! F!\n", 'clones keep the sandbox; the output filters are the same ones in Smarty 5 only', $out);
+
+$out = $bootstrap("$tmp/clone-out", <<<'PHP'
+    foreach ([false, true] as SmartyTwig::$smarty5) {
+        $s = (new Smarty())->setTemplateDir(__DIR__ . '/templates')->setCompileDir(__DIR__ . '/c')->assign('x', '<');
+        $s->escape_html = true;
+        $c = (clone $s)->setTemplateDir(__DIR__ . '/admin');
+        $c->escape_html = false;
+        $twig = $s->getTwig();
+        $owner = static fn () => SmartyTwig::last()->template_dir === $s->template_dir ? 'original' : 'clone';
+        $c->fetch('a.tpl');
+        echo $owner();
+        try {
+            $c->fetch('nope.tpl');
+        } catch (Twig\Error\LoaderError) {
+            echo ' ', $owner();
+        }
+        $c->getTwig();
+        echo ' ', $owner(), ' ', $c->getTwig()->render('a.twig', ['x' => '<']), ' ';
+        $s->registerPlugin('function', 'nest', static fn () => $c->getTwig() === $twig);
+        echo $s->fetch('page.tpl'), "\n";
+    }
+    PHP);
+$check($out === str_repeat("original original clone admin< &lt;[1]&lt;&lt;\n", 2), 'getTwig() of a clone: its settings and plugins, but not for a template which is running', $out);
 
 $filters = '$f = fn ($n) => fn ($html) => $html . $n; $s = $new(false); $s->registerFilter("output", $f(1)); $s->registerFilter("output", $f(2)); echo $s->fetch("b.tpl"); $s->unregisterFilter("output", $f(1)); echo " ", $s->fetch("b.tpl");';
 $out = $bootstrap("$tmp/escape-out", $object . $filters) . ' | ' . $bootstrap("$tmp/escape-out", "SmartyTwig::\$smarty5 = false;\n" . $object . $filters);

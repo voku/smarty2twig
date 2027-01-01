@@ -309,7 +309,7 @@ class SmartyTwig
         } finally {
             SmartyTwigExtension::restoreConfig($smarty, $config);
             $smarty->globalConfig = $isOutermost ? null : $smarty->globalConfig;
-            [self::$last, self::$running] = [$running ?? $smarty->origin ?? $smarty, $running];
+            [self::$last, self::$running] = [$running ?? $user ?? $smarty, $running];
             $user?->getTwig();
         }
 
@@ -750,6 +750,9 @@ class SmartyTwig
         }
         $shared = $this->shared;
         $shared->user = $this;
+        if (self::$running === null) { // the plugins belong to the settings
+            self::$last = $this;
+        }
         $settings = [(array)$this->template_dir, $this->compile_dir, $this->autoescape()];
         if ($settings === $shared->settings) { // legacy code changes the public properties at any time
             return $shared->twig;
@@ -770,6 +773,14 @@ class SmartyTwig
         $shared->settings = $settings;
 
         return $shared->twig;
+    }
+
+    /** @internal before every template, also for {include}: a plugin can change the settings, or use getTwig() of a clone */
+    public static function useSettings(Environment $twig): void
+    {
+        if (self::$running?->shared->twig === $twig) {
+            self::$running->getTwig();
+        }
     }
 
     /** ChainLoader::exists() remembers its results */
@@ -886,6 +897,7 @@ class SmartyTwigEnvironment extends Environment
 {
     public function getTemplateClass(string $name, ?int $index = null): string
     {
+        SmartyTwig::useSettings($this);
         $strategy = $this->getExtension(Twig\Extension\EscaperExtension::class)->getDefaultStrategy($name);
 
         return parent::getTemplateClass($name) . ($strategy === false ? '' : '_' . preg_replace('~\W~', '_', $strategy)) . ($index === null ? '' : "___$index");
