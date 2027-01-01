@@ -10,6 +10,15 @@ final class Project
     public string $autoescape = 'off';
     /** @var array{string, int}|null file & line of the PHP code which turns on the escaping */
     public ?array $escapedBy = null;
+    /** a default modifier escapes, not (only) $escape_html: Smarty 5 has no exceptions for it, {$x|raw} is escaped, too */
+    public bool $escapeModifier = false;
+    /** @var array{list<string>, list<string>} default modifiers which are added to the templates: before the escaping, after it (then the first one of them escapes) */
+    public array $defaultModifiers = [[], []];
+    /** @var list<string> the same for Smarty */
+    public array $smartyModifiers = [];
+    /** @var list<array{?list<string>, string, int, list<string>}> default modifiers in the PHP code: null = not a list of strings, then the last one is what is known about it */
+    private array $modifierLists = [];
+    private bool $escapeHtml = false;
     public string $left = '{';
     public string $right = '}';
     public bool $autoLiteral = true;
@@ -77,6 +86,12 @@ final class Project
     private array $basenames = [];
     public array $cache = [];
 
+    /** a default modifier which escapes HTML: 'escape', 'escape:"htmlall"', 'htmlspecialchars', ... Unknown types count as HTML, it's the safe side. */
+    public const ESCAPES_HTML = '~^(?:html(?:specialchars|entities)\b|escape\b(?!\s*:\s*(["\']?)(?:url|urlpathinfo|quotes|javascript|hex|hexentity|decentity|nonstd|mail)\1\s*(?::|$)))~';
+
+    /** modifiers which do the same before and after the escaping */
+    public const ANY_ORDER = ['trim', 'strip'];
+
     private const SKIP_DIRS = ['vendor', 'node_modules', '.git', '.svn', '.hg', '.idea', 'templates_c', 'compile', 'compiled', 'smarty-twig'];
     /** plugins which are part of Smarty 2-5 */
     private const BUNDLED = 'assign_debug_info block.textformat function.assign function.assign_debug_info function.config_load function.counter function.cycle function.debug function.eval function.fetch function.html_checkboxes '
@@ -121,6 +136,7 @@ final class Project
             $this->report('info', ...$this->escapedBy, message: 'autoescape `html` because of this line: every Smarty object escapes now, unless it has $escape_html = false');
         }
         isset($override['left']) || $this->findDelimiters();
+        $this->findDefaultModifiers();
         $this->findRoots();
         $this->scanTemplates();
     }
@@ -217,9 +233,10 @@ final class Project
         }
         if (preg_match('~escape_html\s*=\s*true|setEscapeHtml\s*\(\s*true~i', $src, $m, PREG_OFFSET_CAPTURE)) {
             $this->autoescape = 'html';
+            $this->escapeHtml = true;
             $this->escapedBy ??= [$file, substr_count($src, "\n", 0, $m[0][1]) + 1];
         }
-        $this->defaultModifiers($file, $src);
+        $this->scanDefaultModifiers($file, $src);
         $this->smarty5 = $this->smarty5 || preg_match('~\bSmarty\\\\Smarty\b~', $src);
         if (preg_match_all('~(?:registerClass|register_class)\s*\(\s*[\'"](\w+)[\'"]~', $src, $m)) {
             $this->registeredClasses += array_fill_keys($m[1], true);
@@ -234,24 +251,111 @@ final class Project
         $this->usesLocale = $this->usesLocale || str_contains($src, 'setlocale(');
     }
 
-    /** $smarty->default_modifiers = ['escape:"html"'], ->addDefaultModifiers('escape'): "escape" is the autoescaping, there is nothing like the others */
-    private function defaultModifiers(string $file, string $src): void
+    /** $smarty->default_modifiers = ['escape:"html"'], ->addDefaultModifiers('escape'), 'default_modifiers' => ['trim'] */
+    private function scanDefaultModifiers(string $file, string $src): void
     {
+        if (!preg_match('~default_?modifiers~i', $src)) {
+            return;
+        }
+        $src = implode('', array_map(static fn ($t) => is_array($t) ? (in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) ? str_repeat("\n", substr_count($t[1], "\n")) : $t[1]) : $t, token_get_all($src)));
         $string = '\'(?:[^\'\\\\]|\\\\.)*+\'|"(?:[^"\\\\]|\\\\.)*+"';
-        $value = "(?<value>(?:$string|\\[(?&value)\\]|\\((?&value)\\)|[^'\"\\[\\]();])*+)";
-        preg_match_all("~(?:default_modifiers\\s*(?:\\[\\s*\\]\\s*)?=(?![=>])|(?:set|add)DefaultModifiers\\s*\\()$value~is", $src, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $value = "(?<value>(?:$string|\\[(?&list)\\]|\\((?&list)\\)|[^'\"\\[\\]();,])*+)(?(DEFINE)(?<list>(?&value)(?:,(?&value))*+))";
+        preg_match_all("~(?<declared>\\$)?default_modifiers(?<key>['\"]\\s*\\]?)?\\s*(?<add>\\[\\s*\\]\\s*)?=(?!=)>?$value|(?<!function )(?<call>set|add)DefaultModifiers\\s*\\((?<args>(?&value))~is", $src, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $last = null;
         foreach ($all as $m) {
-            $names = preg_match_all("~$string~s", $m['value'][0], $strings) ? preg_replace('~^\W*(\w*).*~s', '$1', $strings[0]) : [];
-            $line = substr_count($src, "\n", 0, $m[0][1]) + 1;
-            if (in_array('escape', $names, true)) {
-                $this->autoescape = 'html';
-                $this->escapedBy ??= [$file, $line];
+            $m = array_map(static fn ($x) => $x[0], $m) + ['line' => substr_count($src, "\n", 0, $m[0][1]) + 1, 'args' => '', 'call' => ''];
+            $code = trim($m['value'] . $m['args']);
+            $modifiers = self::stringList($code);
+            if ($modifiers === [] && ($m['declared'] !== '' || $m['key'] !== '')) {
+                continue; // the default value
             }
-            $others = $names ? array_diff($names, ['escape', '']) : array_filter([trim(preg_replace('~^\s*array\b|[\s\[\]()]+~i', '', $m['value'][0]))]);
-            if ($others) {
-                $this->report('warn', $file, $line, 'default modifiers are ignored, add them to the templates: ' . implode(', ', $others));
+            preg_match_all("~$string~s", $code, $strings);
+            $names = $modifiers ?? array_map(static fn ($s) => substr($s, 1, -1), $strings[0]); // $x ? ['escape'] : []
+            if (preg_grep(self::ESCAPES_HTML, $names)) {
+                $this->autoescape = 'html';
+                $this->escapeModifier = true;
+                $this->escapedBy ??= [$file, $m['line']];
+            }
+            if ($last !== null && $modifiers !== null && ($m['add'] !== '' || strtolower($m['call']) === 'add') && $this->modifierLists[$last][0] !== null) {
+                array_push($this->modifierLists[$last][0], ...$modifiers); // most likely the same object
+            } else {
+                $this->modifierLists[] = [$modifiers, $file, $m['line'], preg_grep('~\w~', $names) ?: [preg_replace('~\s+~', ' ', $code)]];
+                $last = array_key_last($this->modifierLists);
             }
         }
+    }
+
+    /** @return ?list<string> array('foo', "bar"), ['foo'], 'foo' or null; null if there is something else */
+    private static function stringList(string $code): ?array
+    {
+        $list = [];
+        $isKey = false;
+        foreach (token_get_all("<?php $code;") as $t) {
+            if (is_array($t) && $t[0] === T_CONSTANT_ENCAPSED_STRING) {
+                $s = substr($t[1], 1, -1);
+                $s = $t[1][0] === "'" ? strtr($s, ['\\\\' => '\\', "\\'" => "'"]) : SmartyExpr::unescape($s);
+                $list[] = trim(preg_replace('~:\s*(?!(?:true|false|null)\b)([A-Za-z]\w*)\s*(?=:|$)~i', ':"$1"', $s), ' @'); // escape:html, @escape
+            } elseif (is_array($t) && $t[0] === T_DOUBLE_ARROW) { // 'key' => 'foo', 0 => 'foo'
+                $isKey && array_pop($list);
+            } elseif (!in_array($t, ['[', ']', '(', ')', ',', ';'], true) && !in_array($t[0], [T_OPEN_TAG, T_WHITESPACE, T_ARRAY, T_LNUMBER], true) && !($t[0] === T_STRING && strtolower($t[1]) === 'null')) {
+                return null;
+            }
+            $isKey = is_array($t) && ($t[0] === T_CONSTANT_ENCAPSED_STRING || ($isKey && $t[0] === T_WHITESPACE));
+        }
+
+        return $list;
+    }
+
+    /**
+     * Smarty adds the default modifiers to everything that gets printed: {$x} is {$x|trim}. That's done in the templates, only the escaping of
+     * HTML is left to Twig. The templates are the same for every Smarty object, so the modifiers have to be the same, too.
+     */
+    private function findDefaultModifiers(): void
+    {
+        $isHtml = static fn (string $m) => (bool)preg_match(self::ESCAPES_HTML, $m);
+        $others = static fn (array $list) => array_values(array_filter($list, static fn ($m) => !$isHtml($m)));
+        $sets = array_unique(array_map(static fn ($l) => json_encode($l[0] === null ? $l[3] : array_map(static fn ($m) => $isHtml($m) ? 'escape' : $m, $l[0])), $this->modifierLists));
+        $onlyModifier = $this->escapeModifier && !$this->escapeHtml;
+        $plain = '~^escape\s*(?:$|:\s*(["\']?)html\1\s*(?::|$))~'; // does nothing in Smarty 5 if there is $escape_html, too
+        $this->escapeModifier = $onlyModifier || array_filter(array_merge(...array_map(static fn ($l) => $l[0] ?? $l[3], $this->modifierLists)), static fn ($m) => $isHtml($m) && !preg_match($plain, $m));
+        [$list, $file, $line] = $this->modifierLists[0] ?? [[], '', 0];
+        $valid = $list !== null && count($sets) < 2;
+        foreach ($valid ? $others($list) : [] as $m) {
+            try {
+                $x = new SmartyExpr("|$m", $this->scanner(''));
+                $x->modifiers([]);
+                $valid = $valid && $x->eof();
+            } catch (ConvertError) {
+                $valid = false;
+            }
+        }
+        if (!$valid) {
+            foreach ($this->modifierLists as [$list, $file, $line, $names]) {
+                $ignored = $others($list ?? $names);
+                if ($ignored) {
+                    $this->report(preg_grep('~escape|html|url~i', $ignored) ? 'error' : 'warn', $file, $line, 'default modifiers are ignored, '
+                        . ($list === null ? 'this is not a list of strings' : (count($sets) > 1 ? 'they are not the same everywhere' : 'syntax error')) . ', add them to the templates: ' . implode(', ', $ignored));
+                }
+            }
+
+            return;
+        }
+        $last = array_key_last(array_filter($list, $isHtml));
+        if ($last === null || $this->autoescape !== 'html' || !$onlyModifier) {
+            $this->defaultModifiers = [$others($list), []];
+            $this->smartyModifiers = $others($list);
+        } else {
+            $after = array_slice($list, $last);
+            $before = $others(array_slice($list, 0, $last));
+            while (isset($after[1]) && in_array($after[1], self::ANY_ORDER, true)) {
+                $before[] = array_splice($after, 1, 1)[0];
+            }
+            $once = preg_match('~^escape\s*:[^:]*:[^:]*:\s*["\']?(?:false|0)\b~i', $after[0]); // &amp; isn't escaped again
+            $this->defaultModifiers = [$before, count($after) > 1 || $once ? $after : []];
+            $this->smartyModifiers = $list;
+        }
+        $added = array_merge(...$this->defaultModifiers);
+        $added && $this->report('info', $file, $line, 'default modifiers because of this line, they are added to all templates, also to the ones of other Smarty objects: ' . implode(', ', $added));
     }
 
     /** Template directories are guessed from the {include}s, unless they are given. */
@@ -452,7 +556,7 @@ final class Project
     {
         [$left, $right] = $this->delimiters($file);
 
-        return new SmartyScanner($left, $right, $this->autoLiteral, $this->autoescape === 'html');
+        return new SmartyScanner($left, $right, $this->autoLiteral, $this->autoescape === 'html', $this->defaultModifiers !== [[], []]);
     }
 
     /** @return array{string, string} */
@@ -931,6 +1035,7 @@ final class Project
         $tplExt = var_export($this->tplExt, true);
         $escape = $this->autoescape === 'off' ? 'false' : "'html'";
         $smarty5 = $this->smarty5 ? 'true' : 'false';
+        $modifiers = implode(', ', array_map(static fn ($m) => var_export(preg_replace('~[\s"\']+~', '', $m), true), preg_grep('~^escape\b~', $this->defaultModifiers[0])));
 
         return <<<PHP
         <?php
@@ -956,6 +1061,7 @@ final class Project
         SmartyTwig::\$twigExt = $ext;
         SmartyTwig::\$tplExt = $tplExt;
         SmartyTwig::\$defaultAutoescape = $escape;
+        SmartyTwig::\$templateModifiers = [$modifiers];
         SmartyTwig::\$smarty5 = $smarty5;
         SmartyTwig::\$defaultPluginDirs = [$dirs
         ];

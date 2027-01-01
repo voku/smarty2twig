@@ -9,7 +9,7 @@ final class ConvertError extends RuntimeException
 /** Splits a Smarty template into text / comment / literal / php / tag tokens. */
 final class SmartyScanner
 {
-    public function __construct(public string $l = '{', public string $r = '}', public bool $autoLiteral = true, public bool $escape = false)
+    public function __construct(public string $l = '{', public string $r = '}', public bool $autoLiteral = true, public bool $escape = false, public bool $modifiers = false)
     {
     }
 
@@ -160,7 +160,9 @@ final class SmartyScanner
 final class SmartyExpr
 {
     /** not escaped inside of a string: "$x{$x->y()}" */
-    public const VARIABLE = ['var', 'dynvar', 'attr', 'secidx', 'loopprop', 'call', 'tern', 'elvis'];
+    public const VARIABLE = ['var', 'dynvar', 'attr', 'secidx', 'loopprop', 'call', 'tern', 'elvis', 'config'];
+    /** no default modifiers either: "{$x + 1}" */
+    public const CALCULATION = ['bin', 'is'];
 
     public int $p = 0;
     private int $n;
@@ -717,9 +719,9 @@ final class SmartyExpr
             $ast = $e->expr();
             $this->lazy = $this->lazy || (!$isFirst && $e->lazy);
             $nofilter = in_array([null, ['bare', 'nofilter']], $e->attributes(), true);
-            $isVar = $body[0] === '$' && in_array($ast[0], self::VARIABLE, true);
-            if ($this->scan->escape && !$nofilter && !($inString && $isVar)) { // "$x{$x}{$x|upper}": only the last one is escaped (yes, really)
-                $ast = $ast[0] === 'str' ? ['str', htmlspecialchars($ast[1], ENT_QUOTES)] : ['esc', $ast];
+            $isVar = (in_array($body[0], ['$', '#'], true) && in_array($ast[0], self::VARIABLE, true)) || in_array($ast[0], self::CALCULATION, true);
+            if (($this->scan->escape || $this->scan->modifiers) && !$nofilter && !($inString && $isVar)) { // "$x{$x}{$x|upper}": only the last one is escaped (yes, really)
+                $ast = $ast[0] === 'str' && !$this->scan->modifiers ? ['str', htmlspecialchars($ast[1], ENT_QUOTES)] : ['esc', $ast];
             }
 
             return in_array($ast[0], ['num', 'str'], true) ? $ast : ['dq', [$ast]]; // the output of a tag is always a string

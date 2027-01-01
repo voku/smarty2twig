@@ -54,9 +54,12 @@ mkdir -p ~/.claude/skills && cp -r skills/smarty2twig ~/.claude/skills/
 - `off` (default): Twig runs without autoescaping, exactly like Smarty. Safe for the migration, but XSS holes stay XSS holes.
 - `raw`: for a Twig with autoescaping (Symfony). Values which were not escaped get a visible `|raw`: grep for it and clean up.
   Not for projects which escape already, they need `html`.
-- `html`: the project already uses `$smarty->escape_html = true` or the default modifier `escape` (detected). Values which are explicitly escaped as well,
+- `html`: the project already uses `$smarty->escape_html = true` or a default modifier like `escape` or `htmlspecialchars` (detected). Values which are explicitly escaped as well,
   `{$x|escape}`, are escaped once instead of twice. Smarty also escapes tags inside of other tags (`{foo a={$x}}`,
   `"a{$x|upper}"`, but not `"a{$x}"`): that's the `|e` in the converted code.
+
+Other default modifiers, `$smarty->setDefaultModifiers(['trim', 'escape:"url"'])`, don't exist in Twig. They are added to the templates: `{$x}` becomes
+`{{ x|trim|url_encode }}`. That only works if the PHP code contains the same list of strings for all Smarty objects, otherwise they are ignored and the report says so.
 
 ## Using the templates with your own Twig / Symfony
 

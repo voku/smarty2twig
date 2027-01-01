@@ -78,7 +78,8 @@ can test the change, `verify.php` covers it, and the conversion can be repeated 
 | `$smarty.current_dir` & other `$smarty.*` | Assign the value in PHP. |
 | pre, post & variable filters (`registerFilter()`) | They have no effect anymore: apply the change to the templates. Output filters still work. |
 | compiler plugins (`compiler.foo.php`, `registerPlugin('compiler', ...)`) | They return PHP code for Smarty's compiled templates: write a function or block plugin instead. |
-| default modifiers, except of `escape` | Add them to the templates. `escape` turns on the autoescaping (`html`). |
+| "default modifiers are ignored" | Use the same list of strings for all Smarty objects (`setDefaultModifiers(['trim', 'escape'])`, no variables), then they are added to the templates. Or add them to the `.tpl` files. An error means that the output isn't escaped anymore: XSS. |
+| "default modifiers because of this line, they are added to all templates" | Nothing to do if all Smarty objects have them. Otherwise remove the line from the PHP code and add the modifiers to the `.tpl` files which need them. |
 | "the project escapes its output" | `--autoescape=raw` would add `\|raw` to values which are escaped now. Convert without it, or with `--autoescape=html` if `--no-php` is used. |
 | extensions of Smarty 5 (`addExtension()`) | Register their plugins with `registerPlugin()`. |
 | own template resources (database) | Write the stored templates to files, convert them with `--no-php --templates=.`, store the result. Add a loader: `$smarty->getTwig()->setLoader(new ChainLoader([...]))`. |

@@ -609,6 +609,11 @@ final class TemplateConverter
 
             return;
         }
+        if ($body === '$smarty.block.parent') { // not a variable: it's printed as it is
+            $this->out($this->parse($body)->expr());
+
+            return;
+        }
         if (preg_match('~^(?:block_)?(child|parent)\b(?!\s*[(|:])(.*)$~is', $body, $m) && !$this->project->isKnownPlugin(preg_split('~\s~', $body)[0])) {
             $assign = $this->named($this->parse($m[2])->attributes())['assign'] ?? null;
             $var = $assign === null ? null : $this->varName($assign, 'assign=');
@@ -633,7 +638,7 @@ final class TemplateConverter
 
             return;
         }
-        if (!preg_match('~^(?!(?:true|false|null)\s*(?:$|[|&?!=<>+*/-]))([A-Za-z_]\w*)(.*)$~is', $body, $m)) {
+        if (!preg_match('~^(?!not\s|(?:true|false|null)\s*(?:$|[|&?!=<>+*/-]))([A-Za-z_]\w*)(.*)$~is', $body, $m)) {
             $this->expressionTag($body);
 
             return;
@@ -658,7 +663,7 @@ final class TemplateConverter
             if (!$this->project->isConstant($name)) {
                 $this->report('warn', "{{$name}} is neither a known plugin nor a constant of this project - assuming it's a constant");
             }
-            $this->out(['raw', "constant('$name')", self::PRIMARY]);
+            $this->printed(['raw', "constant('$name')", self::PRIMARY]);
 
             return;
         }
@@ -693,7 +698,12 @@ final class TemplateConverter
         }
         $mods = $x->modifiers(['raw', '', self::PRIMARY]); // {foo|upper bar=1}
         $attrs = $x->attributes();
-        $this->out($ast = $this->replaceRaw($mods, $this->pluginCall($name, $attrs)), $ast[0] === 'mod' && $this->needsRaw($ast)); // the output of a plugin isn't escaped, {lang|upper key='x'} neither
+        $ast = $this->replaceRaw($mods, $call = $this->pluginCall($name, $attrs));
+        if ($call[0] === 'func') { // {strlen ($x)}
+            $this->printed($ast);
+        } else {
+            $this->out($ast, $ast[0] === 'mod' && $this->needsRaw($ast)); // the output of a plugin isn't escaped, {lang|upper key='x'} neither
+        }
     }
 
     private function replaceRaw(array $mods, array $call): array
@@ -728,8 +738,16 @@ final class TemplateConverter
             $x->p = 0;
         }
         $ast = $x->expr();
-        $flags = array_map(static fn ($a) => $a[1][1] ?? null, $x->attributes());
+        $attrs = $x->attributes();
+        $assign = $this->named($attrs)['assign'] ?? null;
+        if ($assign !== null) { // {$x|upper assign=y}
+            $this->assign(['var', $this->varName($assign, 'assign=')], $ast);
+
+            return;
+        }
+        $flags = array_map(static fn ($a) => $a[1][1] ?? null, $attrs);
         $after = null;
+        $isPlain = $this->inString && in_array($ast[0], [...SmartyExpr::VARIABLE, ...SmartyExpr::CALCULATION], true);
         if ($ast[0] === 'inc') { // {$i++}
             [, $var, $op, $prefix] = $ast;
             $set = ['c', '{% set ' . $this->wname($var) . ' = ' . $this->vname($var) . " $op 1 %}", 'stmt', !$prefix];
@@ -737,14 +755,70 @@ final class TemplateConverter
             $prefix ? $this->add($set) : $after = $set; // Smarty keeps the newline after the output
             $ast = ['var', $var];
         }
-        $nofilter = in_array('nofilter', $flags, true);
+        $this->printed($ast, in_array('nofilter', $flags, true), $isPlain);
+        $after && $this->add($after);
+    }
+
+    /** the output of an expression, with the default modifiers and {setfilter} */
+    private function printed(array $ast, bool $nofilter = false, bool $isPlain = false): void
+    {
         for ($i = count($this->stack) - 1; $i > 0 && $this->stack[$i]->tag !== 'setfilter'; --$i);
-        if ($i > 0 && !$nofilter) { // {setfilter upper}{$x}{/setfilter}
-            $nofilter = $this->project->autoescape === 'html';
-            $ast = $this->replaceRaw($this->stack[$i]->x['filters'], $nofilter ? ['mod', 'escape', $ast, []] : $ast);
+        $filters = $i > 0 && !$nofilter ? $this->stack[$i]->x['filters'] : null; // {setfilter upper}{$x}{/setfilter}
+        if ($filters && $this->project->smarty5) { // instead of the default modifiers, and before the escaping
+            $this->out($this->replaceRaw($filters, $ast));
+
+            return;
+        }
+        if (!$nofilter && !$isPlain) {
+            [$ast, $nofilter] = $this->defaultModifiers($ast);
+        }
+        if ($filters) {
+            $isHtml = $this->project->autoescape === 'html';
+            $ast = $this->replaceRaw($filters, $isHtml && !$nofilter ? ['mod', 'escape', $ast, []] : $ast);
+            $nofilter = $isHtml;
         }
         $this->out($ast, $nofilter);
-        $after && $this->add($after);
+    }
+
+    /**
+     * {$x} => {$x|trim}
+     *
+     * @return array{array, bool} the expression, is it escaped already?
+     */
+    private function defaultModifiers(array $ast): array
+    {
+        [$before, $after] = $this->project->defaultModifiers;
+        $last = null;
+        if (($before || $after) && $this->project->autoescape === 'html' && $this->escapesHtml($ast) && ($ast[1] === 'nl2br' || !array_diff($before, Project::ANY_ORDER))) { // once, not twice
+            $last = $ast;
+            $ast = $ast[2];
+        }
+        $ast = $this->modify($ast, $before);
+        if (!$after) {
+            return [$last ? ['mod', $last[1], $ast, $last[3]] : $ast, false];
+        }
+        $ast = $this->modify($ast, $after);
+
+        return [($last[1] ?? '') === 'nl2br' ? ['raw', $this->filter($ast, 'raw')[0] . '|nl2br', self::PRIMARY] : $ast, true];
+    }
+
+    private function modify(array $ast, array $modifiers): array
+    {
+        foreach ($modifiers as $m) {
+            $ast = $this->parse("|$m")->modifiers($ast);
+            if ($ast[1] === 'escape' && $this->literal($ast[3][0] ?? null) === 'javascript' && !isset($this->project->plugins['modifier']['escape'])) {
+                $ast[1] = 'smarty_escape'; // exactly like Smarty: it's used for every value, Twig turns the number -5 into \u002D5
+            }
+        }
+
+        return $ast;
+    }
+
+    /** is it HTML after this modifier? */
+    private function escapesHtml(array $ast): bool
+    {
+        return $ast[0] === 'mod' && !isset($this->project->plugins['modifier'][$ast[1]])
+            && ($ast[1] === 'escape' ? in_array($this->literal($ast[3][0] ?? ['str', 'html']), ['html', 'htmlall'], true) : in_array($ast[1], ['htmlspecialchars', 'htmlentities', ...($ast[3] ? [] : ['nl2br'])], true));
     }
 
     // ---- attributes
@@ -1491,7 +1565,7 @@ final class TemplateConverter
             $ast = ['str', $ast[1]];
         }
         if ($ast[0] === 'dq') { // file names don't need to be escaped
-            $ast[1] = array_map(static fn ($p) => is_array($p) && $p[0] === 'esc' ? $p[1] : $p, $ast[1]);
+            $ast[1] = array_map(fn ($p) => is_array($p) && $p[0] === 'esc' ? $this->modify($p[1], $this->project->defaultModifiers[0]) : $p, $ast[1]);
         }
         if ($ast[0] === 'str') {
             return $this->str($this->mapTemplate($ast[1], true));
@@ -2032,7 +2106,7 @@ final class TemplateConverter
                 $this->stmt("do smarty_export({{$n}: $n}" . ($this->project->exportedCaptures[$this->file][$n] ? ', _self)' : ')'));
             }
             if ($x['append'] !== null) {
-                $value = $this->project->autoescape === 'html' ? ['raw', "$w ~ ''", self::CONCAT] : ['raw', $w, self::PRIMARY];
+                $value = $this->project->autoescape === 'html' || $this->scan->modifiers ? ['raw', "$w ~ ''", self::CONCAT] : ['raw', $w, self::PRIMARY];
                 $this->assign(['attr', ['var', $x['append']], null, '['], $value);
             }
 
@@ -2083,7 +2157,7 @@ final class TemplateConverter
         [$l, $r] = [preg_quote($this->scan->l, '~'), preg_quote($this->scan->r, '~')];
         $src = str_contains($this->src, $this->scan->l . 'include') || $this->isChild || $seen ? $this->project->allTemplates : $this->src;
         $var = str_starts_with($name, 'capture_') ? '\$' . substr($this->variableRegex($name), 2) : $this->variableRegex($name);
-        $html = $this->project->autoescape === 'html';
+        $html = $this->project->autoescape === 'html' || $this->scan->modifiers;
         $harmless = '~' . $l . '\s*' . $var . ($html ? '\s+nofilter' : '(?:\s+nofilter)?') . '\s*' . $r // {$x}
             . '|' . $l . '(?:else\s*)?if\s+(?:!\s*|not\s+)?(?:' . $var . '|(?:isset|empty)\(\s*' . $var . '\s*\))\s*' . $r // {if $x} {if !empty($x)}
             . '|' . $l . '\s*' . $var . '\s*=(?!=)~'; // {$x = 1}
@@ -2186,11 +2260,13 @@ final class TemplateConverter
                 return [$this->str($this->mapTemplate($a[1])), self::PRIMARY];
             case 'dq':
                 return $this->concat($a[1]);
-            case 'esc': // 'a'|cat:{$x}: nested tags are escaped, too
+            case 'esc': // 'a'|cat:{$x}: nested tags are escaped, too, and have the default modifiers
                 [$isRaw, $keepEscape] = [$this->isRaw, $this->keepEscape];
-                [$this->isRaw, $this->keepEscape] = [false, false];
-                [$code, $prec] = $this->e($a[1]);
-                $isEscaped = $this->isRaw || (!$this->needsRaw($a[1]) && ($a[1][0] !== 'mod' || $a[1][1] !== 'escape' || (!$this->project->smarty5 && !in_array($this->literal($a[1][3][0] ?? null), ['js', 'javascript'], true))));
+                [$x, $isEscaped] = $this->defaultModifiers($a[1]);
+                [$this->isRaw, $this->keepEscape] = [false, $isEscaped];
+                [$code, $prec] = $this->e($x);
+                $isEscaped = $isEscaped || $this->isRaw || $this->project->autoescape !== 'html'
+                    || (!$this->needsRaw($x) && ($x[0] !== 'mod' || $x[1] !== 'escape' || (!$this->isRawPossible() && !in_array($this->literal($x[3][0] ?? null), ['js', 'javascript'], true))));
                 [$this->isRaw, $this->keepEscape] = [$isRaw, $keepEscape];
 
                 return $isEscaped ? [$code, $prec] : [($prec < self::PRIMARY ? "($code)" : $code) . '|e', self::PRIMARY];
@@ -2610,10 +2686,16 @@ final class TemplateConverter
         return implode(', ', array_map(fn ($a) => $this->c($a), $args));
     }
 
+    /** $escape_html of Smarty 5: some modifiers turn it off for the whole tag. They can't do that if it's a default modifier that escapes. */
+    private function isRawPossible(): bool
+    {
+        return $this->project->smarty5 && $this->project->autoescape === 'html' && !$this->project->escapeModifier;
+    }
+
     /** x|filter(args) */
     private function filter(array $base, string $filter, array $args = [], bool $out = false): array
     {
-        [$code, $prec] = $this->e($base, $out && !($this->project->smarty5 && $this->project->autoescape === 'html')); // only the last |escape counts
+        [$code, $prec] = $this->e($base, $out && !$this->isRawPossible()); // only the last |escape counts
 
         return [($prec < self::PRIMARY ? "($code)" : $code) . '|' . $filter . ($args ? '(' . $this->argList($args) . ')' : ''), self::PRIMARY];
     }
@@ -2661,12 +2743,14 @@ final class TemplateConverter
                     if ($n > 1) { // <br> instead of <br />
                         return ['smarty_php(' . $this->str($name) . ', ' . $this->argList($a) . ')', self::PRIMARY];
                     }
-                    if ($a[0][0] === 'mod' && $a[0][1] === 'escape' && !isset($this->project->plugins['modifier']['escape']) && in_array($this->literal($a[0][3][0] ?? ['str', 'html']), ['html', 'htmlall'], true)) {
-                        return $this->filter($a[0][2], 'nl2br'); // Twig's nl2br escapes on its own
+                    if ($a[0][0] === 'mod' && $a[0][1] === 'escape' && !isset($this->project->plugins['modifier']['escape']) && in_array($this->literal($a[0][3][0] ?? ['str', 'html']), ['html', 'htmlall'], true) && !$this->isHtmlConstant($a[0][2])) {
+                        return $this->filter($a[0][2], 'nl2br'); // Twig's nl2br escapes on its own, except of constants
                     }
 
-                    if ($this->project->autoescape === 'html') { // without |raw, the text has to be escaped
-                        return $this->filter($a[0], 'nl2br');
+                    if ($this->project->autoescape === 'html' && !$this->keepEscape) { // without |raw, the text has to be escaped
+                        $x = $this->escapesHtml($a[0]) ? $a[0][2] : $a[0];
+
+                        return $this->filter($this->isHtmlConstant($x) ? ['raw', '(' . $this->c($x) . ')|e', self::PRIMARY] : $a[0], 'nl2br');
                     }
 
                     return $this->filter(['raw', $this->filter($a[0], 'raw')[0], self::PRIMARY], 'nl2br');
@@ -2777,13 +2861,17 @@ final class TemplateConverter
         $first = $this->literal($args[0] ?? null);
         switch ($name) {
             case 'raw': // Smarty 5: no escaping for the whole tag
-                $this->isRaw = true;
+                $this->isRaw = !$this->project->escapeModifier;
 
                 return $this->e($base);
             case 'upper': case 'lower':
                 return $this->filter($base, $name, [], $out);
             case 'escape':
                 return $this->escape($base, $args, $out);
+            case 'smarty_escape': // see modify()
+                $this->isRaw = $this->isRaw || $this->isRawPossible();
+
+                return $this->filter($base, 'smarty_escape', $args);
             case 'split': // Smarty 5
                 return $this->filter($base, 'split', $args ?: [['str', ',']]);
             case 'default':
@@ -2832,7 +2920,7 @@ final class TemplateConverter
     {
         $type = $args ? $this->literal($args[0]) : 'html';
         $double = $this->literal($args[2] ?? null) !== 'false';
-        if ($this->project->smarty5 && $this->project->autoescape === 'html') {
+        if ($this->isRawPossible()) {
             if ($type === 'html' && !$this->keepEscape) { // it only does what the autoescaping does anyway ({$x|escape nofilter} isn't escaped at all, that can't be on purpose)
                 return $out ? $this->filter($base, 'escape', [], true) : $this->e($base);
             }

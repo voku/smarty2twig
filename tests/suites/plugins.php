@@ -111,6 +111,7 @@ function suite_plugins($smarty): void
     $smarty->registerPlugin('function', 'sayHello', static fn ($params, $template) => 'Hello ' . ($params['to'] ?? ''));
     $smarty->registerPlugin('function', 'isEmptyStr', static fn ($params, $template) => $params['s'] === '');
     $smarty->registerPlugin('modifier', 'reverse', 'strrev');
+    $smarty->registerPlugin('modifier', 'dm', static fn ($x) => "<$x>");
     $smarty->registerPlugin('modifier', 'testmodifier', static fn ($x) => "mymodifier $x");
     $smarty->registerPlugin('block', 'noop', static fn ($params, $content, $template, &$repeat) => $content);
     $smarty->registerPlugin('block', 'nooutput', static fn ($params, $content, $template, &$repeat) => null);

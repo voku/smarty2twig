@@ -102,6 +102,8 @@ class SmartyTwig
     public static string $tplExt = '.tpl';
     /** 'html' if the Smarty project was running with $escape_html = true */
     public static string|false $defaultAutoescape = false;
+    /** @var list<string> default modifiers like 'escape:url', if they are part of the converted templates */
+    public static array $templateModifiers = [];
     /** the project was running with Smarty 5 */
     public static bool $smarty5 = false;
 
@@ -118,7 +120,7 @@ class SmartyTwig
     public $cache_dir = './cache';
     public $plugins_dir = [];
     public $escape_html = null;
-    /** only "escape" has an effect: it turns on the autoescaping */
+    /** they are part of the converted templates, only "escape" has an effect here: it turns on the autoescaping */
     public $default_modifiers = [];
     public $debugging = false;
     public $caching = 0;
@@ -808,8 +810,9 @@ class SmartyTwig
 
     private function autoescape(): string|false
     {
-        if (preg_grep('~^\W*escape\b~', array_filter((array)$this->default_modifiers, is_string(...)))) {
-            return 'html'; // also with $escape_html = false
+        $modifiers = preg_replace('~[\s@"\']+~', '', array_filter((array)$this->default_modifiers, is_string(...)));
+        if (preg_grep('~^(?:escape|htmlspecialchars|htmlentities)\b~', array_diff($modifiers, self::$templateModifiers))) {
+            return 'html'; // also with $escape_html = false; 'escape:url' is only ok if the templates do it
         }
 
         return $this->escape_html === null ? self::$defaultAutoescape : ($this->escape_html ? 'html' : false);
